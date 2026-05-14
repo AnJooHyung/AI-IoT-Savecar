@@ -1,0 +1,30 @@
+server:
+  port: ${BACKEND_PORT:8080}
+
+spring:
+  application:
+    name: savecar-backend
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration
+
+savecar:
+  websocket:
+    endpoint: ${DASHBOARD_WS_ENDPOINT:/ws/dashboard}
+    topic: /topic/dashboard
+    application-prefix: /app
+  simulator:
+    base-url: ${SIMULATOR_BASE_URL:http://localhost:8100}
+    auto-window-path: ${SIMULATOR_TRACK_B_AUTO_PUSH_PATH:/api/diagnosis/track-b/auto}
+    manual-window-request-path: ${SIMULATOR_TRACK_B_MANUAL_REQUEST_PATH:/api/diagnosis/track-b/request}
+    console-relay-path: ${SIMULATOR_CONSOLE_EVENT_PATH:/api/console/events}
+    poll-interval-ms: 10000
+  diagnosis:
+    base-url: ${AI_SERVER_BASE_URL:http://localhost:8200}
+    path: ${AI_SERVER_DIAGNOSIS_PATH:/api/diagnosis/evaluate}
+  gpt:
+    base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
+    model: ${GPT_API_MODEL:gpt-4.1}
+    schema-version: ${GPT_RESPONSE_SCHEMA_VERSION:v1}
