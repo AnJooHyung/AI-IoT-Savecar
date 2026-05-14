@@ -1,10 +1,61 @@
+# OS
 .DS_Store
-.vscode/
-docs/
+Thumbs.db
 
+# Logs
+*.log
+logs/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Local agent instruction docs
+/AGENTS.md
+/agents.md
+/agent.md
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+dist/
+build/
+.coverage
+htmlcov/
+simulator/tests/__pycache__/
+
+# Java / Spring Boot
+.gradle/
+build/
+out/
+*.class
+
+# Node / React
+node_modules/
+.pnpm-store/
+.npm/
+.yarn/
+.parcel-cache/
+.next/
+coverage/
+frontend/dist/
 frontend/scenario-control/node_modules/
 frontend/scenario-control/dist/
 
-simulator/__pycache__/
-simulator/tests/__pycache__/
-*.pyc
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Misc
+tmp/
+temp/
+
+# Local docs / generated collaboration files
+docs/
