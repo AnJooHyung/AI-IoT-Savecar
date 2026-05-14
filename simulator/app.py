@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager, suppress
+import logging
+import os
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from simulator.app_types import (
+    BufferStatusResponse,
+    ControlAcceptedResponse,
+    ControlCommand,
+    DrivingStateResponse,
+    HealthResponse,
+)
+from simulator.dataset_loader import DatasetLoader
+from simulator.service import SimulatorService
+
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+BACKEND_SENSOR_DATA_URL = os.getenv("BACKEND_SENSOR_DATA_URL", "http://localhost:8080/sensor/data")
+
+DEFAULT_CONTROL = ControlCommand(
+    vehicleId="DIESEL-001",
+    gear="D",
+    scenarioId="SMELL_EXHAUST",
+    scenarioLabel="매캐한 배기가스 냄새",
+    scenarioActive=True,
+    throttle=45,
+    brake=0,
+)
+
+service = SimulatorService(
+    loader=DatasetLoader(),
+    latest_control=DEFAULT_CONTROL,
+    backend_sensor_data_url=BACKEND_SENSOR_DATA_URL,
+)
+
+
+async def _sampling_loop() -> None:
+    logging.getLogger(__name__).info(
+        "[SIMULATOR] sampling loop started interval=%ss window=%ss",
+        service.sample_interval_sec,
+        service.snapshot_window_sec,
+    )
+    while True:
+        await asyncio.to_thread(service.sampling_tick)
+        await asyncio.sleep(service.sample_interval_sec)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        yield
+        return
+
+    task = asyncio.create_task(_sampling_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Scenario Simulator", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", response_model=HealthResponse)
+def get_health() -> HealthResponse:
+    return HealthResponse(status="ok")
+
+
+@app.post("/control", response_model=ControlAcceptedResponse)
+def post_control(payload: ControlCommand) -> ControlAcceptedResponse:
+    return service.apply_control(payload)
+
+
+@app.get("/control/latest", response_model=ControlCommand)
+def get_latest_control() -> ControlCommand:
+    return service.latest_control
+
+
+@app.get("/simulator/driving-state", response_model=DrivingStateResponse)
+def get_driving_state() -> DrivingStateResponse:
+    return service.get_driving_state()
+
+
+@app.get("/simulator/buffer-status", response_model=BufferStatusResponse)
+def get_buffer_status() -> BufferStatusResponse:
+    return service.get_buffer_status()
