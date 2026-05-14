@@ -1,0 +1,10 @@
+.DS_Store
+.vscode/
+docs/
+
+frontend/scenario-control/node_modules/
+frontend/scenario-control/dist/
+
+simulator/__pycache__/
+simulator/tests/__pycache__/
+*.pyc
