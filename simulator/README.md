@@ -1,69 +1,59 @@
 # Simulator
 
 ## 역할
+Python Simulator는 실제 차량 고장 데이터가 부족한 상황을 보완하기 위해 시나리오 기반 ECU/센서 데이터를 합성하는 서비스다.
 
-Python Simulator는 디젤차 이상 상황 데모를 위해 정상 주행 기준 데이터에서 ECU/센서 sample을 만들고, 시나리오 효과를 입혀 backend로 전달하는 가상 HPC 역할을 한다.
+## 책임과 비책임
+- 책임
+  - 기본 주행 상태용 Track A `VehicleTelemetry` 생성
+  - 진단 분석용 Track B `EcuWindow` 생성
+  - 시나리오 태그 기반 정상/이상 데이터 패턴 합성
+- 비책임
+  - 최종 차량 상태 판정
+  - 외부 API/LLM 호출
+  - 프론트엔드용 직접 렌더링 데이터 구성
 
-## 현재 책임
+## API 계약
+### Track A 전송 계약
+- 이름: `VehicleTelemetry`
+- 방향: Simulator -> Backend
+- 주기: 1초
+- payload 개요
+  - `vehicleId`
+  - `timestamp`
+  - `speedKph`
+  - `rpm`
+  - `engineLoad`
+  - `coolantTempC`
+  - `batteryVoltage`
 
-- `POST /control`로 받은 최신 운전 상태 유지
-- `final_dataset.csv` 기반 정상 row 선택
-- 시나리오별 센서 효과 적용
-- `GET /simulator/driving-state` 제공
-- 1초 sample 생성
-- 10초 `samples[]` 버퍼링
-- backend `/sensor/data` 반복 전송
+### Track B 제공 계약
+- 이름: `EcuWindow`
+- 방향: Backend 요청 -> Simulator 응답
+- 기준 단위: 10초 ECU/Node window
+- payload 개요
+  - `vehicleId`
+  - `windowStart`
+  - `windowEnd`
+  - `ecuSignals`
+  - `nodeSignals`
+  - `scenarioTag`
 
-## 현재 하지 않는 일
+Track A와 Track B는 서로 다른 목적의 데이터 흐름이며 하나의 endpoint나 payload 해석으로 섞지 않는다.
 
-- 최종 상태 판정
-- `riskScore`, `faultProbability` 계산
-- GPT/LLM 호출
-- 프론트 렌더링용 진단 데이터 생성
+## 실행 명령
+현재 단계는 구현 전 문서 기준 수립 단계다. 아래 명령은 placeholder다.
 
-## 실행
-
-```bash
-uvicorn simulator.app:app --host 0.0.0.0 --port 8000 --reload
+```powershell
+cd simulator
+# python -m venv .venv
+# .venv\Scripts\Activate.ps1
+# pip install -r requirements.txt
+# python app.py
 ```
 
-Optional backend target:
-
-```bash
-BACKEND_SENSOR_DATA_URL=http://localhost:8080/sensor/data uvicorn simulator.app:app --host 0.0.0.0 --port 8000 --reload
-```
-
-## 확인용 API
-
-- `GET /health`
-- `GET /control/latest`
-- `GET /simulator/driving-state`
-- `GET /simulator/buffer-status`
-
-## 샘플링 동작
-
-- `scenarioActive=true` and non-`NORMAL` scenario only
-- 1 second sample interval
-- 10 sample snapshot window
-- repeated `POST /sensor/data` send while scenario remains active
-- send failures are logged and do not stop the simulator
-
-## CSV mapping confirmed from `final_dataset.csv`
-
-- Used directly:
-  - `EngineRPM(RPM)`
-  - `Speed(OBD)(KM/h)`
-  - `EngineLoad(%)`
-  - `EngineCoolantTemperature(°C)`
-  - `IntakeAirTemperature(°C)`
-  - `FuelFlowRate/Hour(l/hr)`
-  - `ThrottlePosition(Manifold)(%)`
-  - `IntakeManifoldPressure(psi)`
-- Missing in CSV, derived internally for simulator-only sensor generation:
-  - `EGRCommanded(%)`
-  - `EGRError(%)`
-  - `ExhaustPressureBank1(psi)`
-  - `DPFBank1DeltaPressure(psi)`
-  - `DPFBank1InletTemperature(°C)`
-  - `MassAirFlowRate`
-  - `AcceleratorPedalPositionD(%)`
+## 테스트 전략
+- 정상 시나리오가 안정적인 `VehicleTelemetry`를 1초마다 생성하는지 검증한다.
+- 이상 시나리오가 Track B `EcuWindow`에서 관측 가능한 편차를 포함하는지 검증한다.
+- 각 시나리오가 시간축과 window 경계를 일관되게 유지하는지 검증한다.
+- DPF 시나리오가 초기 범위에 포함되지 않는지 검증한다.

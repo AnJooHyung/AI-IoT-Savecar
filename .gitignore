@@ -28,7 +28,6 @@ dist/
 build/
 .coverage
 htmlcov/
-simulator/tests/__pycache__/
 
 # Java / Spring Boot
 .gradle/
@@ -45,8 +44,6 @@ node_modules/
 .next/
 coverage/
 frontend/dist/
-frontend/scenario-control/node_modules/
-frontend/scenario-control/dist/
 
 # IDE
 .idea/
@@ -56,6 +53,3 @@ frontend/scenario-control/dist/
 # Misc
 tmp/
 temp/
-
-# Local docs / generated collaboration files
-docs/
