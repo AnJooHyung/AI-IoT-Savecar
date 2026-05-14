@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Savecar
 
 ## 개요
@@ -141,3 +142,7 @@ cd ../frontend
 - AI Server는 `DiagnosisResult` 계산과 `NORMAL | WATCH` 반환만 검증한다.
 - simulator/console 팀은 조작 입력과 ECU 값 생성 흐름을 검증한다.
 - dashboard 팀은 실시간 상태 표시와 수동 진단 트리거 UI를 검증한다.
+=======
+# savecar
+SaveCar backend
+>>>>>>> 413791ccdef768e9d9786fa08bc7977fe497f61d
