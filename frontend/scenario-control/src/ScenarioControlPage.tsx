@@ -111,7 +111,7 @@ export function ScenarioControlPage() {
   return (
     <div className="scenario-page">
       <header className="scenario-header">
-        <h1 className="scenario-header__title">시나리오 생성 웹</h1>
+        <h1 className="scenario-header__title">시나리오 생성</h1>
         <div className="connection-badge" aria-label="시뮬레이터 연결됨">
           <span className="connection-badge__dot" />
           <span>시뮬레이터 연결됨</span>

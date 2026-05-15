@@ -1,0 +1,13 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  readonly VITE_BACKEND_BASE_URL: string;
+  readonly VITE_SIMULATOR_BASE_URL: string;
+  readonly VITE_VEHICLE_ID: string;
+  readonly VITE_USE_MOCK: string;
+  readonly VITE_WS_URL: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}

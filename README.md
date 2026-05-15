@@ -97,3 +97,46 @@ npm run build
 cd /Users/youbin/Desktop/car
 python3 -m pytest simulator/tests/test_api.py simulator/tests/test_dataset_loader.py simulator/tests/test_scenario_effects.py simulator/tests/test_snapshot_buffer.py simulator/tests/test_buffer_status_api.py -q
 ```
+
+## [0515 수정사항]
+
+### 프론트 대시보드 추가
+
+- `frontend/dashboard` 경로에 운전자 대시보드 프론트 추가
+- Vite dev server를 `5173` 포트로 고정
+- mock 비교 구조는 유지하고, 기본 실행은 실제 backend 연결 기준으로 정리
+
+### 대시보드 연결 계층 정리
+
+- 환경변수
+  - `VITE_BACKEND_BASE_URL`
+  - `VITE_SIMULATOR_BASE_URL`
+  - `VITE_VEHICLE_ID`
+  - `VITE_USE_MOCK`
+  - `VITE_WS_URL`
+- backend STOMP 연결 기준 반영
+  - WebSocket endpoint: `/ws/dashboard`
+  - telemetry topic: `/topic/telemetry/light`
+  - diagnosis topic: `/topic/dashboard`
+- 수동 진단 요청 API 연결
+  - `POST /api/dashboard/diagnosis/request`
+
+### 시나리오 웹 정리
+
+- 상단 제목 문구를 `시나리오 생성`으로 정리
+- 관련 테스트 문구도 함께 갱신
+
+### 현재 확인 상태
+
+- `frontend/dashboard`
+  - `npm test` 통과
+  - `npm run build` 통과
+  - `npm run dev` 및 `http://localhost:5173` 접속 확인
+- `backend`
+  - `POST /api/telemetry/light`는 `202 Accepted` 확인
+  - `POST /api/dashboard/diagnosis/request`는 아직 skeleton 상태로 `500` 발생
+
+### 주의
+
+- 이번 반영에는 backend 소스 수정이 포함되지 않음
+- dashboard 계기값 반영은 simulator가 backend `POST /api/telemetry/light` 계약에 맞게 보내도록 추가 정리가 필요함

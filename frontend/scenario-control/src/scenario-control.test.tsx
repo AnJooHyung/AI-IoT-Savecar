@@ -85,7 +85,7 @@ describe('scenario control page', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('시나리오 생성 웹')).toBeInTheDocument()
+    expect(screen.getByText('시나리오 생성')).toBeInTheDocument()
     expect(screen.getByText('시뮬레이터 연결됨')).toBeInTheDocument()
     expect(screen.getByText('매캐한 배기가스 냄새')).toBeInTheDocument()
     expect(screen.getByLabelText('전송 Payload')).toHaveTextContent('"scenarioId": "SMELL_EXHAUST"')
