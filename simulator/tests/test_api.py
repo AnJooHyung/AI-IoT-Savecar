@@ -20,8 +20,12 @@ def test_default_control_latest_state():
     assert response.json() == {
         "vehicleId": "DIESEL-001",
         "gear": "D",
+        "faultScenarioId": "DPF_BLOCKAGE",
+        "symptoms": ["EXHAUST_SMELL"],
+        "triggerMode": "MANUAL_REQUEST",
+        "autoDetectEnabled": False,
         "scenarioId": "SMELL_EXHAUST",
-        "scenarioLabel": "매캐한 배기가스 냄새",
+        "scenarioLabel": "DPF 막힘",
         "scenarioActive": True,
         "throttle": 45,
         "brake": 0,
@@ -32,9 +36,10 @@ def test_control_updates_latest_state_and_driving_state():
     payload = {
         "vehicleId": "DIESEL-001",
         "gear": "P",
-        "scenarioId": "NORMAL",
-        "scenarioLabel": "정상 주행",
-        "scenarioActive": False,
+        "faultScenarioId": "NORMAL",
+        "symptoms": [],
+        "triggerMode": "AUTO_DETECT",
+        "autoDetectEnabled": True,
         "throttle": 20,
         "brake": 5,
     }
@@ -49,7 +54,12 @@ def test_control_updates_latest_state_and_driving_state():
 
     latest = client.get("/control/latest")
     assert latest.status_code == 200
-    assert latest.json() == payload
+    assert latest.json() == {
+        **payload,
+        "scenarioId": "NORMAL",
+        "scenarioLabel": "정상 주행",
+        "scenarioActive": False,
+    }
 
     driving = client.get("/simulator/driving-state")
     assert driving.status_code == 200

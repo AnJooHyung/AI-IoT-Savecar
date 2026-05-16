@@ -4,66 +4,86 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import App from './App'
 import {
+  applyFaultScenarioSelection,
   applyGearSelection,
-  applyScenarioSelection,
+  applySymptomSelection,
+  applyTriggerModeSelection,
   buildControlPayload,
   defaultControlState,
   getDriverInputDefaults,
 } from './scenario-control'
 
 describe('buildControlPayload', () => {
-  it('creates the default exhaust payload', () => {
+  it('creates the default dashboard-compatible payload while keeping simulator fields', () => {
     expect(
       buildControlPayload({
         gear: 'D',
-        scenarioId: 'SMELL_EXHAUST',
+        faultScenarioId: 'EXHAUST_CATALYST_OVERHEAT',
+        symptomId: 'EXHAUST_SMELL',
+        triggerMode: 'MANUAL_REQUEST',
         throttle: 45,
         brake: 0,
       }),
     ).toEqual({
       vehicleId: 'DIESEL-001',
       gear: 'D',
-      scenarioId: 'SMELL_EXHAUST',
-      scenarioLabel: '매캐한 배기가스 냄새',
-      scenarioActive: true,
+      faultScenarioId: 'EXHAUST_CATALYST_OVERHEAT',
+      symptoms: ['EXHAUST_SMELL'],
+      triggerMode: 'MANUAL_REQUEST',
+      autoDetectEnabled: false,
       throttle: 45,
       brake: 0,
+      scenarioId: 'SMELL_BURNING',
+      scenarioLabel: '배기/촉매 과열',
+      scenarioActive: true,
     })
   })
 
-  it('marks NORMAL as inactive', () => {
+  it('marks NORMAL as inactive and enables auto detect when selected', () => {
     expect(
       buildControlPayload({
         gear: 'P',
-        scenarioId: 'NORMAL',
-        throttle: 20,
-        brake: 10,
-      }).scenarioActive,
-    ).toBe(false)
+        faultScenarioId: 'NORMAL',
+        symptomId: 'NOISE',
+        triggerMode: 'AUTO_DETECT',
+        throttle: 0,
+        brake: 100,
+      }),
+    ).toMatchObject({
+      autoDetectEnabled: true,
+      scenarioActive: false,
+      scenarioId: 'NORMAL',
+    })
   })
 })
 
 describe('driver input defaults', () => {
   it('returns scenario defaults for D gear', () => {
-    expect(getDriverInputDefaults('SMELL_BURNING', 'D')).toEqual({
+    expect(getDriverInputDefaults('COOLING_DEGRADATION', 'D')).toEqual({
       throttle: 35,
       brake: 20,
     })
   })
 
   it('overrides values for parking gear', () => {
-    expect(getDriverInputDefaults('SMELL_EXHAUST', 'P')).toEqual({
+    expect(getDriverInputDefaults('DPF_BLOCKAGE', 'P')).toEqual({
       throttle: 0,
       brake: 100,
     })
   })
 
-  it('updates form state when selecting scenario and gear', () => {
-    const scenarioState = applyScenarioSelection(defaultControlState, 'SMELL_FUEL')
-    expect(scenarioState.throttle).toBe(30)
-    expect(scenarioState.brake).toBe(0)
+  it('updates form state when selecting fault, symptom, trigger mode, and gear', () => {
+    const faultState = applyFaultScenarioSelection(defaultControlState, 'COOLING_DEGRADATION')
+    expect(faultState.throttle).toBe(35)
+    expect(faultState.brake).toBe(20)
 
-    const gearState = applyGearSelection(scenarioState, 'P')
+    const symptomState = applySymptomSelection(faultState, 'NOISE')
+    expect(symptomState.symptomId).toBe('NOISE')
+
+    const triggerState = applyTriggerModeSelection(symptomState, 'AUTO_DETECT')
+    expect(triggerState.triggerMode).toBe('AUTO_DETECT')
+
+    const gearState = applyGearSelection(triggerState, 'P')
     expect(gearState).toMatchObject({
       gear: 'P',
       throttle: 0,
@@ -78,21 +98,25 @@ describe('scenario control page', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders the default selection and payload preview', () => {
+  it('renders the default diesel diagnosis layout', () => {
     render(
       <MemoryRouter initialEntries={['/scenario-control']}>
         <App />
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('시나리오 생성')).toBeInTheDocument()
-    expect(screen.getByText('시뮬레이터 연결됨')).toBeInTheDocument()
-    expect(screen.getByText('매캐한 배기가스 냄새')).toBeInTheDocument()
-    expect(screen.getByLabelText('전송 Payload')).toHaveTextContent('"scenarioId": "SMELL_EXHAUST"')
-    expect(screen.getByLabelText('전송 Payload')).toHaveTextContent('"scenarioActive": true')
+    expect(screen.getByText('디젤차 이상 진단 시나리오')).toBeInTheDocument()
+    expect(screen.getByText('고장 시나리오 선택')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '배기/촉매 과열 EXHAUST_CATALYST_OVERHEAT' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '매캐한 배기가스 냄새' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '운전자 직접 진단 요청' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '시나리오 적용' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '진단 시작' })).toBeInTheDocument()
   })
 
-  it('updates payload preview and submits to the simulator', async () => {
+  it('submits the updated payload to the simulator', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ accepted: true }),
@@ -105,7 +129,9 @@ describe('scenario control page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '정상 주행 NORMAL' }))
+    fireEvent.click(screen.getByRole('button', { name: '냉각성능 저하 COOLING_DEGRADATION' }))
+    fireEvent.click(screen.getByRole('button', { name: '소음' }))
+    fireEvent.click(screen.getByRole('button', { name: '센서 기반 자동 감지' }))
     fireEvent.click(screen.getByRole('button', { name: 'P' }))
 
     expect(screen.getByLabelText('Throttle')).toHaveValue('0')
@@ -122,26 +148,30 @@ describe('scenario control page', () => {
         body: JSON.stringify({
           vehicleId: 'DIESEL-001',
           gear: 'P',
-          scenarioId: 'NORMAL',
-          scenarioLabel: '정상 주행',
-          scenarioActive: false,
+          faultScenarioId: 'COOLING_DEGRADATION',
+          symptoms: ['NOISE'],
+          triggerMode: 'AUTO_DETECT',
+          autoDetectEnabled: true,
           throttle: 0,
           brake: 100,
+          scenarioId: 'SMELL_BURNING',
+          scenarioLabel: '냉각성능 저하',
+          scenarioActive: true,
         }),
       })
     })
 
-    expect(screen.getByText('전송 성공')).toBeInTheDocument()
+    expect(screen.getByText('시나리오 적용 완료')).toBeInTheDocument()
   })
 
-  it('updates slider defaults when scenario and gear change', () => {
+  it('updates slider defaults when fault scenario and gear change', () => {
     render(
       <MemoryRouter initialEntries={['/scenario-control']}>
         <App />
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '타는 냄새 SMELL_BURNING' }))
+    fireEvent.click(screen.getByRole('button', { name: '냉각성능 저하 COOLING_DEGRADATION' }))
     expect(screen.getByLabelText('Throttle')).toHaveValue('35')
     expect(screen.getByLabelText('Brake')).toHaveValue('20')
 

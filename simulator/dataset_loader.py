@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 DATASET_PATH = Path(__file__).resolve().parent.parent / "final_dataset.csv"
+PSI_TO_KPA = 6.89476
 
 # Actual CSV column mapping confirmed from final_dataset.csv.
 COLUMN_MAP = {
@@ -85,7 +86,7 @@ class DatasetLoader:
                     intake_air_temp=values["intake_air_temp"] or 0.0,
                     fuel_flow_rate=values["fuel_flow_rate"] or 0.0,
                     throttle_position=values["throttle_position"] or 0.0,
-                    intake_manifold_pressure=values["intake_manifold_pressure"] or 0.0,
+                    intake_manifold_pressure=(values["intake_manifold_pressure"] or 0.0) * PSI_TO_KPA,
                 )
                 rows.append(row)
 

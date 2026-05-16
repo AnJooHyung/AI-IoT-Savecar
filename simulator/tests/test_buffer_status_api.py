@@ -16,8 +16,12 @@ def test_buffer_status_endpoint_returns_current_state():
         ControlCommand(
             vehicleId="DIESEL-001",
             gear="D",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
             scenarioId="SMELL_EXHAUST",
-            scenarioLabel="매캐한 배기가스 냄새",
+            scenarioLabel="DPF 막힘",
             scenarioActive=True,
             throttle=45,
             brake=0,
@@ -32,6 +36,7 @@ def test_buffer_status_endpoint_returns_current_state():
     assert body["active"] is True
     assert body["vehicleId"] == "DIESEL-001"
     assert body["scenarioId"] == "SMELL_EXHAUST"
+    assert body["faultScenarioId"] == "DPF_BLOCKAGE"
     assert body["sampleCount"] >= 1
     assert body["snapshotWindowSec"] == 10
     assert body["sampleIntervalSec"] == 1

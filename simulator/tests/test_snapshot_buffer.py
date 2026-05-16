@@ -9,22 +9,30 @@ def build_service() -> SimulatorService:
         latest_control=ControlCommand(
             vehicleId="DIESEL-001",
             gear="D",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
             scenarioId="SMELL_EXHAUST",
-            scenarioLabel="매캐한 배기가스 냄새",
+            scenarioLabel="DPF 막힘",
             scenarioActive=True,
             throttle=45,
             brake=0,
         ),
-        backend_sensor_data_url="http://localhost:8080/sensor/data",
+        backend_sensor_data_url="http://localhost:8080/api/diagnosis/track-b/auto",
     )
 
 
-def test_inactive_or_normal_control_does_not_buffer_samples():
+def test_normal_control_still_buffers_samples_in_drive_gear():
     service = build_service()
     service.apply_control(
         ControlCommand(
             vehicleId="DIESEL-001",
             gear="D",
+            faultScenarioId="NORMAL",
+            symptoms=[],
+            triggerMode="AUTO_DETECT",
+            autoDetectEnabled=True,
             scenarioId="NORMAL",
             scenarioLabel="정상 주행",
             scenarioActive=False,
@@ -35,7 +43,9 @@ def test_inactive_or_normal_control_does_not_buffer_samples():
 
     service.sampling_tick()
 
-    assert service.get_buffer_status().sampleCount == 0
+    status = service.get_buffer_status()
+    assert status.sampleCount == 1
+    assert status.faultScenarioId == "NORMAL"
 
 
 def test_active_scenario_buffers_sample_with_exhaust_ecu():
@@ -45,9 +55,10 @@ def test_active_scenario_buffers_sample_with_exhaust_ecu():
 
     assert len(service.sample_buffer) == 1
     sample = service.sample_buffer[0]
-    assert sample["offsetSec"] == 0
-    assert "exhaustEcu" in sample["ecuGroups"]
-    assert sample["driving"]["gear"] == "D"
+    assert sample["faultScenarioId"] == "DPF_BLOCKAGE"
+    assert sample["gear"] == "D"
+    assert sample["drivingState"] == "DRIVING"
+    assert "exhaustPressureBank1" in sample["sensors"]
 
 
 def test_p_gear_sample_has_zero_speed():
@@ -56,8 +67,12 @@ def test_p_gear_sample_has_zero_speed():
         ControlCommand(
             vehicleId="DIESEL-001",
             gear="P",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
             scenarioId="SMELL_EXHAUST",
-            scenarioLabel="매캐한 배기가스 냄새",
+            scenarioLabel="DPF 막힘",
             scenarioActive=True,
             throttle=0,
             brake=100,
@@ -66,8 +81,40 @@ def test_p_gear_sample_has_zero_speed():
 
     sample = service.generate_sensor_sample(offset_sec=0)
 
-    assert sample["driving"]["speed"] == 0
-    assert sample["driving"]["rpm"] == 850
+    assert sample["sensors"]["speedObd"] == 0
+    assert sample["sensors"]["engineRpm"] == 850
+
+
+def test_p_gear_does_not_buffer_or_send_samples():
+    service = build_service()
+    sent_payloads = []
+
+    def fake_sender(payload: dict) -> int:
+        sent_payloads.append(payload)
+        return 202
+
+    service.snapshot_sender = fake_sender
+    service.apply_control(
+        ControlCommand(
+            vehicleId="DIESEL-001",
+            gear="P",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
+            scenarioId="SMELL_EXHAUST",
+            scenarioLabel="DPF 막힘",
+            scenarioActive=True,
+            throttle=0,
+            brake=100,
+        )
+    )
+
+    for _ in range(12):
+        service.sampling_tick()
+
+    assert sent_payloads == []
+    assert service.get_buffer_status().sampleCount == 0
 
 
 def test_snapshot_payload_is_built_after_ten_samples():
@@ -86,12 +133,13 @@ def test_snapshot_payload_is_built_after_ten_samples():
     assert len(sent_payloads) == 1
     payload = sent_payloads[0]
     assert payload["vehicleId"] == "DIESEL-001"
-    assert payload["scenarioId"] == "SMELL_EXHAUST"
-    assert payload["snapshotWindowSec"] == 10
-    assert payload["sampleIntervalSec"] == 1
-    assert len(payload["samples"]) == 10
-    assert payload["samples"][0]["offsetSec"] == 0
-    assert payload["samples"][-1]["offsetSec"] == 9
+    assert payload["windowStart"]
+    assert payload["windowEnd"]
+    assert payload["scenarioTag"] == "DPF_BLOCKAGE"
+    assert payload["ecuSignals"]["dpfBank1DeltaPressure"] > 0
+    assert payload["ecuSignals"]["dpfBank1InletTemperature"] > 0
+    assert payload["nodeSignals"]["speedObd"] > 0
+    assert payload["nodeSignals"]["engineRpm"] > 0
     assert service.get_buffer_status().sampleCount == 0
     assert service.last_send_status == 200
 
@@ -106,8 +154,12 @@ def test_scenario_change_clears_existing_buffer():
         ControlCommand(
             vehicleId="DIESEL-001",
             gear="D",
+            faultScenarioId="EXHAUST_CATALYST_OVERHEAT",
+            symptoms=["BURNING_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
             scenarioId="SMELL_FUEL",
-            scenarioLabel="연료 냄새",
+            scenarioLabel="배기/촉매 과열",
             scenarioActive=True,
             throttle=30,
             brake=0,
