@@ -19,7 +19,7 @@ public class StompDashboardPushService implements DashboardPushService {
     }
 
     @Override
-    public void pushDiagnosis(DiagnosisPushMessage message) {
-        messagingTemplate.convertAndSend(WebSocketDestinations.DASHBOARD_TOPIC, message);
+    public void pushDiagnosis(DashboardDiagnosisMessage message) {
+        messagingTemplate.convertAndSend(WebSocketDestinations.DIAGNOSIS_TOPIC, message);
     }
 }

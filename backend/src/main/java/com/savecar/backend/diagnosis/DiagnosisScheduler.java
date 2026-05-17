@@ -8,6 +8,7 @@ public class DiagnosisScheduler {
 
     @Scheduled(fixedRateString = "${savecar.simulator.poll-interval-ms:10000}")
     public void requestTrackBWindowEveryTenSeconds() {
-        // Scheduler skeleton for the periodic simulator Track B request flow.
+        // Current simulator pushes Track B snapshots to POST /sensor/data.
+        // Backend does not poll for Track B in the current integration shape.
     }
 }

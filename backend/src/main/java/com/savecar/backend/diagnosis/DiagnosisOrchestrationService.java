@@ -1,11 +1,8 @@
 package com.savecar.backend.diagnosis;
 
-import com.savecar.backend.simulator.dto.EcuWindow;
-import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
+import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 
 public interface DiagnosisOrchestrationService {
 
-    void handleAutomaticWindow(EcuWindow window);
-
-    void requestManualDiagnosis(ManualDiagnosisRequest request);
+    void handleSimulatorSnapshot(SimulatorSnapshotRequest request);
 }

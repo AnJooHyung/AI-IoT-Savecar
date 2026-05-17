@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   applyGearSelection,
@@ -16,12 +16,16 @@ type SubmitState =
   | { type: 'success'; message: string }
   | { type: 'error'; message: string }
 
+type ConnectionState = 'checking' | 'connected' | 'disconnected'
+
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
+const SIMULATOR_BASE_URL = 'http://localhost:8000'
+const REQUEST_TIMEOUT_MS = 5000
 
 function ScenarioIcon({ scenario }: { scenario: ScenarioDefinition }) {
   const iconMap = {
     NORMAL: '✓',
-    SMELL_EXHAUST: '✓',
+    SMELL_EXHAUST: '💨',
     SMELL_BURNING: '🔥',
     SMELL_FUEL: '⛽',
   } as const
@@ -69,6 +73,7 @@ function PayloadPreview({ payload }: { payload: ReturnType<typeof buildControlPa
 export function ScenarioControlPage() {
   const [formState, setFormState] = useState(defaultControlState)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [connectionState, setConnectionState] = useState<ConnectionState>('checking')
   const [submitState, setSubmitState] = useState<SubmitState>({
     type: 'idle',
     message: '',
@@ -76,45 +81,94 @@ export function ScenarioControlPage() {
 
   const payload = useMemo(() => buildControlPayload(formState), [formState])
 
+  useEffect(() => {
+    let active = true
+
+    const checkHealth = async () => {
+      try {
+        const response = await fetch(`${SIMULATOR_BASE_URL}/health`)
+        if (!active) {
+          return
+        }
+        setConnectionState(response.ok ? 'connected' : 'disconnected')
+      } catch {
+        if (active) {
+          setConnectionState('disconnected')
+        }
+      }
+    }
+
+    void checkHealth()
+    const timer = window.setInterval(() => {
+      void checkHealth()
+    }, 4000)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [])
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setIsSubmitting(true)
     setSubmitState({ type: 'idle', message: '' })
 
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+
     try {
-      const response = await fetch('http://localhost:8000/control', {
+      const response = await fetch(`${SIMULATOR_BASE_URL}/control`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       })
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+        setSubmitState({
+          type: 'error',
+          message: `제어 요청 거부 (${response.status})`,
+        })
+        return
       }
 
+      setConnectionState('connected')
       setSubmitState({
         type: 'success',
         message: '전송 성공',
       })
-    } catch {
+    } catch (error) {
+      setConnectionState('disconnected')
       setSubmitState({
         type: 'error',
-        message: '전송 실패',
+        message:
+          error instanceof DOMException && error.name === 'AbortError'
+            ? '시뮬레이터 응답 시간 초과'
+            : '시뮬레이터 미연결 또는 응답 없음',
       })
     } finally {
+      window.clearTimeout(timeoutId)
       setIsSubmitting(false)
     }
   }
+
+  const connectionLabel =
+    connectionState === 'connected'
+      ? '시뮬레이터 연결됨'
+      : connectionState === 'disconnected'
+        ? '시뮬레이터 연결 안 됨'
+        : '시뮬레이터 확인 중'
 
   return (
     <div className="scenario-page">
       <header className="scenario-header">
         <h1 className="scenario-header__title">시나리오 생성 웹</h1>
-        <div className="connection-badge" aria-label="시뮬레이터 연결됨">
+        <div className="connection-badge" aria-label={connectionLabel}>
           <span className="connection-badge__dot" />
-          <span>시뮬레이터 연결됨</span>
+          <span>{connectionLabel}</span>
         </div>
       </header>
 

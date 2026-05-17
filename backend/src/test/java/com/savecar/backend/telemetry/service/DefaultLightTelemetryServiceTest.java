@@ -35,7 +35,7 @@ class DefaultLightTelemetryServiceTest {
 
         LightTelemetryMessage message = captor.getValue();
         assertEquals("demo-car-001", message.vehicleId());
-        assertEquals(78, message.speedKmh());
+        assertEquals(78, message.speed());
         assertEquals(3200, message.rpm());
         assertEquals("D", message.gear());
         assertNotNull(message.receivedAt());
