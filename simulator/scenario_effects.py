@@ -35,7 +35,7 @@ class SensorState:
 def base_sensor_state(row: BaseSensorRow) -> SensorState:
     egr_commanded = max(0.0, min(100.0, row.throttle_position * 0.62 + row.engine_load * 0.18))
     egr_error = max(0.0, row.engine_load * 0.04)
-    exhaust_pressure_bank1 = max(0.5, row.intake_manifold_pressure * 0.14 + row.engine_load * 0.01)
+    exhaust_pressure_bank1 = max(0.5, row.intake_manifold_pressure * 0.02 + row.engine_load * 0.015)
     dpf_bank1_delta_pressure = max(0.2, row.engine_load * 0.035 + row.speed_obd * 0.012)
     dpf_bank1_inlet_temp = max(120.0, row.coolant_temp * 3.15 + row.engine_rpm * 0.045)
     mass_air_flow_rate = max(1.0, row.fuel_flow_rate * 3.6 + row.speed_obd * 0.18)
@@ -73,75 +73,69 @@ def base_sensor_state(row: BaseSensorRow) -> SensorState:
 
 def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int, brake: int) -> SensorState:
     adjusted = SensorState(**sensor.to_dict())
-    random = Random(f"{scenario_id}:{throttle}:{brake}:{int(sensor.engine_rpm)}")
+    random = Random(
+        f"{scenario_id}:{throttle}:{brake}:{int(sensor.engine_rpm)}:{int(sensor.speed_obd)}:{int(sensor.engine_load)}"
+    )
 
     if scenario_id == "NORMAL":
         logger.info("[SIMULATOR] scenario effect skipped scenarioId=NORMAL")
         return adjusted
 
-    if scenario_id == "SMELL_EXHAUST":
+    if scenario_id == "DPF_BLOCKAGE":
         before = adjusted.to_dict()
-        adjusted.dpf_bank1_delta_pressure *= 1.45
-        adjusted.exhaust_pressure_bank1 *= 1.35
-        adjusted.egr_error += 12 + throttle * 0.05
-        adjusted.dpf_bank1_inlet_temp += 45 + throttle * 0.3
-        adjusted.engine_rpm += 80 + throttle * 0.4
-        adjusted.speed_obd = max(0.0, adjusted.speed_obd - (4 + brake * 0.4))
-        adjusted.fuel_flow_rate *= 1.12
-        adjusted.mass_air_flow_rate *= 1.08
+        adjusted.dpf_bank1_delta_pressure += random.uniform(2.5, 5.0)
+        adjusted.exhaust_pressure_bank1 += random.uniform(1.5, 3.5)
+        adjusted.dpf_bank1_inlet_temp += random.uniform(40.0, 90.0)
+        adjusted.engine_load = min(100.0, adjusted.engine_load + random.uniform(10.0, 20.0))
+        adjusted.egr_error += random.uniform(5.0, 12.0)
+        adjusted.mass_air_flow_rate *= random.uniform(0.94, 1.08)
+        adjusted.fuel_flow_rate *= random.uniform(1.04, 1.12)
         logger.info(
-            "[SIMULATOR] scenario effect applied scenarioId=SMELL_EXHAUST dpf=%s->%s exhaust=%s->%s egr_error=%s->%s rpm=%s->%s speed=%s->%s",
+            "[SIMULATOR] scenario effect applied scenarioId=DPF_BLOCKAGE dpf=%s->%s exhaust=%s->%s egr_error=%s->%s load=%s->%s",
             before["dpf_bank1_delta_pressure"],
             adjusted.dpf_bank1_delta_pressure,
             before["exhaust_pressure_bank1"],
             adjusted.exhaust_pressure_bank1,
             before["egr_error"],
             adjusted.egr_error,
-            before["engine_rpm"],
-            adjusted.engine_rpm,
-            before["speed_obd"],
-            adjusted.speed_obd,
+            before["engine_load"],
+            adjusted.engine_load,
         )
         return adjusted
 
-    if scenario_id == "SMELL_BURNING":
+    if scenario_id == "EXHAUST_CATALYST_OVERHEAT":
         before = adjusted.to_dict()
-        adjusted.coolant_temp += 12 + throttle * 0.08
-        adjusted.engine_load += 10 + brake * 0.3
-        adjusted.engine_rpm += 110 + throttle * 0.25
-        adjusted.speed_obd = max(0.0, adjusted.speed_obd - brake * 0.6)
-        adjusted.intake_air_temp += 4 + brake * 0.1
-        adjusted.fuel_flow_rate *= 1.05
+        adjusted.dpf_bank1_inlet_temp += random.uniform(120.0, 220.0)
+        adjusted.exhaust_pressure_bank1 += random.uniform(0.8, 2.0)
+        adjusted.engine_load = min(100.0, adjusted.engine_load + random.uniform(10.0, 25.0))
+        adjusted.fuel_flow_rate += random.uniform(1.5, 4.0)
+        adjusted.coolant_temp += random.uniform(3.0, 8.0)
         logger.info(
-            "[SIMULATOR] scenario effect applied scenarioId=SMELL_BURNING coolant=%s->%s engine_load=%s->%s rpm=%s->%s speed=%s->%s",
+            "[SIMULATOR] scenario effect applied scenarioId=EXHAUST_CATALYST_OVERHEAT dpf_temp=%s->%s exhaust=%s->%s load=%s->%s",
+            before["dpf_bank1_inlet_temp"],
+            adjusted.dpf_bank1_inlet_temp,
+            before["exhaust_pressure_bank1"],
+            adjusted.exhaust_pressure_bank1,
+            before["engine_load"],
+            adjusted.engine_load,
+        )
+        return adjusted
+
+    if scenario_id == "COOLING_DEGRADATION":
+        before = adjusted.to_dict()
+        adjusted.coolant_temp += random.uniform(10.0, 22.0)
+        adjusted.engine_load = min(100.0, adjusted.engine_load + random.uniform(10.0, 20.0))
+        adjusted.fuel_flow_rate += random.uniform(1.0, 3.0)
+        adjusted.intake_air_temp += random.uniform(3.0, 7.0)
+        adjusted.dpf_bank1_delta_pressure += random.uniform(0.0, 0.5)
+        logger.info(
+            "[SIMULATOR] scenario effect applied scenarioId=COOLING_DEGRADATION coolant=%s->%s load=%s->%s fuel=%s->%s",
             before["coolant_temp"],
             adjusted.coolant_temp,
             before["engine_load"],
             adjusted.engine_load,
-            before["engine_rpm"],
-            adjusted.engine_rpm,
-            before["speed_obd"],
-            adjusted.speed_obd,
-        )
-        return adjusted
-
-    if scenario_id == "SMELL_FUEL":
-        before = adjusted.to_dict()
-        adjusted.fuel_flow_rate *= 1.18 + random.uniform(0.01, 0.04)
-        adjusted.engine_rpm += random.uniform(-55, 85)
-        adjusted.engine_load += random.uniform(-6, 9)
-        adjusted.mass_air_flow_rate *= 0.96 + random.uniform(-0.05, 0.06)
-        adjusted.egr_error += random.uniform(4, 10)
-        logger.info(
-            "[SIMULATOR] scenario effect applied scenarioId=SMELL_FUEL fuel_flow=%s->%s rpm=%s->%s engine_load=%s->%s mass_air_flow=%s->%s",
             before["fuel_flow_rate"],
             adjusted.fuel_flow_rate,
-            before["engine_rpm"],
-            adjusted.engine_rpm,
-            before["engine_load"],
-            adjusted.engine_load,
-            before["mass_air_flow_rate"],
-            adjusted.mass_air_flow_rate,
         )
         return adjusted
 
