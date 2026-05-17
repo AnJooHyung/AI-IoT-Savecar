@@ -20,14 +20,20 @@ from simulator.service import SimulatorService
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-
-BACKEND_SENSOR_DATA_URL = os.getenv("BACKEND_SENSOR_DATA_URL", "http://localhost:8080/sensor/data")
+BACKEND_SENSOR_DATA_URL = os.getenv(
+    "BACKEND_SENSOR_DATA_URL",
+    "http://localhost:8080/api/diagnosis/track-b/auto",
+)
 
 DEFAULT_CONTROL = ControlCommand(
     vehicleId="DIESEL-001",
     gear="D",
+    faultScenarioId="DPF_BLOCKAGE",
+    symptoms=["EXHAUST_SMELL"],
+    triggerMode="MANUAL_REQUEST",
+    autoDetectEnabled=False,
     scenarioId="SMELL_EXHAUST",
-    scenarioLabel="매캐한 배기가스 냄새",
+    scenarioLabel="DPF 막힘",
     scenarioActive=True,
     throttle=45,
     brake=0,
@@ -70,6 +76,7 @@ app = FastAPI(title="Scenario Simulator", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
+<<<<<<< HEAD
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -78,6 +85,9 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5174",
     ],
+=======
+    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+>>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

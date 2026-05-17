@@ -15,13 +15,20 @@ from simulator.app_types import (
     DrivingStateResponse,
 )
 from simulator.dataset_loader import DatasetLoader
-from simulator.scenario_effects import apply_scenario_effects, base_sensor_state
+from simulator.scenario_effects import SensorState, apply_scenario_effects, base_sensor_state
 
 
 logger = logging.getLogger(__name__)
 
 
 SnapshotSender = Callable[[dict[str, Any]], int]
+
+DRIVING_STATE_BY_GEAR = {
+    "P": "PARKED",
+    "R": "REVERSING",
+    "N": "NEUTRAL",
+    "D": "DRIVING",
+}
 
 
 @dataclass
@@ -48,29 +55,29 @@ class SimulatorService:
     def apply_control(self, payload: ControlCommand) -> ControlAcceptedResponse:
         with self._lock:
             previous = self.latest_control
-            scenario_changed = previous.scenarioId != payload.scenarioId
-            active_changed = previous.scenarioActive != payload.scenarioActive
+            scenario_changed = previous.faultScenarioId != payload.faultScenarioId
+            gear_changed = previous.gear != payload.gear
 
             self.latest_control = payload
 
-            if scenario_changed and self.sample_buffer:
+            if scenario_changed or (gear_changed and payload.gear == "P"):
                 self.sample_buffer.clear()
                 logger.info(
-                    "[SIMULATOR] scenario changed previous=%s current=%s buffer cleared",
-                    previous.scenarioId,
-                    payload.scenarioId,
+                    "[SIMULATOR] control buffer cleared previousFault=%s currentFault=%s previousGear=%s currentGear=%s",
+                    previous.faultScenarioId,
+                    payload.faultScenarioId,
+                    previous.gear,
+                    payload.gear,
                 )
-            elif (not payload.scenarioActive or payload.scenarioId == "NORMAL") and (
-                self.sample_buffer or active_changed
-            ):
-                self.sample_buffer.clear()
 
         logger.info(
-            "[SIMULATOR] control updated vehicleId=%s gear=%s scenarioId=%s active=%s throttle=%s brake=%s",
+            "[SIMULATOR] control updated vehicleId=%s gear=%s faultScenarioId=%s scenarioId=%s triggerMode=%s autoDetect=%s throttle=%s brake=%s",
             payload.vehicleId,
             payload.gear,
+            payload.faultScenarioId,
             payload.scenarioId,
-            payload.scenarioActive,
+            payload.triggerMode,
+            payload.autoDetectEnabled,
             payload.throttle,
             payload.brake,
         )
@@ -78,18 +85,18 @@ class SimulatorService:
 
     def get_driving_state(self) -> DrivingStateResponse:
         sample = self.generate_sensor_sample(offset_sec=0)
-        driving = sample["driving"]
+        sensors = sample["sensors"]
         result = DrivingStateResponse(
             vehicleId=self.latest_control.vehicleId,
-            km=driving["km"],
-            speed=driving["speed"],
-            rpm=driving["rpm"],
-            gear=driving["gear"],
+            km=self.km,
+            speed=int(round(sensors["speedObd"])),
+            rpm=int(round(sensors["engineRpm"])),
+            gear=self.latest_control.gear,
         )
         logger.info(
-            "[SIMULATOR] driving-state returned vehicleId=%s scenarioId=%s gear=%s km=%s speed=%s rpm=%s",
+            "[SIMULATOR] driving-state returned vehicleId=%s faultScenarioId=%s gear=%s km=%s speed=%s rpm=%s",
             result.vehicleId,
-            self.latest_control.scenarioId,
+            self.latest_control.faultScenarioId,
             result.gear,
             result.km,
             result.speed,
@@ -100,65 +107,37 @@ class SimulatorService:
     def generate_sensor_sample(self, offset_sec: int) -> dict[str, Any]:
         with self._lock:
             control = self.latest_control
-            driving, sensor = self._next_sensor_state_locked(control)
-
-        return {
-            "offsetSec": offset_sec,
-            "driving": driving,
-            "ecuGroups": {
-                "engineEcu": {
-                    "engineLoad": round(sensor.engine_load, 2),
-                    "coolantTemp": round(sensor.coolant_temp, 2),
-                    "fuelFlowRate": round(sensor.fuel_flow_rate, 2),
-                },
-                "airIntakeEcu": {
-                    "maf": round(sensor.mass_air_flow_rate, 2),
-                    "intakeAirTemp": round(sensor.intake_air_temp, 2),
-                    "intakeManifoldPressure": round(sensor.intake_manifold_pressure, 2),
-                },
-                "exhaustEcu": {
-                    "egrCommanded": round(sensor.egr_commanded, 2),
-                    "egrError": round(sensor.egr_error, 2),
-                    "exhaustPressureBank1": round(sensor.exhaust_pressure_bank1, 2),
-                    "dpfBank1DeltaPressure": round(sensor.dpf_bank1_delta_pressure, 2),
-                    "dpfBank1InletTemp": round(sensor.dpf_bank1_inlet_temp, 2),
-                },
-            },
-        }
+            return self._build_sample_locked(control, offset_sec)
 
     def sampling_tick(self) -> None:
         with self._lock:
             control = self.latest_control
-            if not control.scenarioActive or control.scenarioId == "NORMAL":
+            if control.gear == "P":
                 self.sample_buffer.clear()
                 self.last_buffer_scenario_id = None
-                logger.info(
-                    "[SIMULATOR] sampling skipped scenarioActive=%s scenarioId=%s",
-                    control.scenarioActive,
-                    control.scenarioId,
-                )
+                logger.info("[SIM] sampling paused vehicleId=%s reason=gear_P", control.vehicleId)
                 return
 
-            if self.last_buffer_scenario_id and self.last_buffer_scenario_id != control.scenarioId:
+            if self.last_buffer_scenario_id and self.last_buffer_scenario_id != control.faultScenarioId:
                 self.sample_buffer.clear()
                 logger.info(
                     "[SIMULATOR] scenario changed previous=%s current=%s buffer cleared",
                     self.last_buffer_scenario_id,
-                    control.scenarioId,
+                    control.faultScenarioId,
                 )
 
-            sample = self._build_sample_locked(offset_sec=len(self.sample_buffer))
+            sample = self._build_sample_locked(control, len(self.sample_buffer))
             self.sample_buffer.append(sample)
-            self.last_buffer_scenario_id = control.scenarioId
+            self.last_buffer_scenario_id = control.faultScenarioId
             sample_count = len(self.sample_buffer)
             logger.info(
-                "[SIMULATOR] sample buffered scenarioId=%s count=%s/%s speed=%s rpm=%s gear=%s",
-                control.scenarioId,
+                "[SIMULATOR] sample buffered faultScenarioId=%s gear=%s count=%s/%s speed=%s rpm=%s",
+                control.faultScenarioId,
+                control.gear,
                 sample_count,
                 self.snapshot_window_sec,
-                sample["driving"]["speed"],
-                sample["driving"]["rpm"],
-                sample["driving"]["gear"],
+                sample["sensors"]["speedObd"],
+                sample["sensors"]["engineRpm"],
             )
 
             if sample_count < self.snapshot_window_sec:
@@ -173,9 +152,10 @@ class SimulatorService:
         with self._lock:
             control = self.latest_control
             return BufferStatusResponse(
-                active=bool(control.scenarioActive and control.scenarioId != "NORMAL"),
+                active=control.gear != "P",
                 vehicleId=control.vehicleId,
                 scenarioId=control.scenarioId,
+                faultScenarioId=control.faultScenarioId,
                 scenarioActive=control.scenarioActive,
                 sampleCount=len(self.sample_buffer),
                 snapshotWindowSec=self.snapshot_window_sec,
@@ -186,101 +166,122 @@ class SimulatorService:
                 lastSendError=self.last_send_error,
             )
 
-    def _build_sample_locked(self, offset_sec: int) -> dict[str, Any]:
-        driving, sensor = self._next_sensor_state_locked(self.latest_control)
-        return {
-            "offsetSec": offset_sec,
-            "driving": driving,
-            "ecuGroups": {
-                "engineEcu": {
-                    "engineLoad": round(sensor.engine_load, 2),
-                    "coolantTemp": round(sensor.coolant_temp, 2),
-                    "fuelFlowRate": round(sensor.fuel_flow_rate, 2),
-                },
-                "airIntakeEcu": {
-                    "maf": round(sensor.mass_air_flow_rate, 2),
-                    "intakeAirTemp": round(sensor.intake_air_temp, 2),
-                    "intakeManifoldPressure": round(sensor.intake_manifold_pressure, 2),
-                },
-                "exhaustEcu": {
-                    "egrCommanded": round(sensor.egr_commanded, 2),
-                    "egrError": round(sensor.egr_error, 2),
-                    "exhaustPressureBank1": round(sensor.exhaust_pressure_bank1, 2),
-                    "dpfBank1DeltaPressure": round(sensor.dpf_bank1_delta_pressure, 2),
-                    "dpfBank1InletTemp": round(sensor.dpf_bank1_inlet_temp, 2),
-                },
-            },
-        }
-
-    def _next_sensor_state_locked(self, control: ControlCommand) -> tuple[dict[str, Any], Any]:
-        if control.gear == "P":
-            driving = {
-                "km": round(self.km, 2),
-                "speed": 0,
-                "rpm": 850,
-                "gear": control.gear,
-            }
-            row, self.current_index = self.loader.next_row(0, control.gear, self.current_index)
-            sensor = apply_scenario_effects(base_sensor_state(row), control.scenarioId, control.throttle, control.brake)
-            sensor.speed_obd = 0.0
-            sensor.engine_rpm = 850.0
-            logger.info("[SIMULATOR] sample generated gear=P speed=0 rpm=850")
-            return driving, sensor
-
-        row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
-        sensor = apply_scenario_effects(base_sensor_state(row), control.scenarioId, control.throttle, control.brake)
-
-        if control.gear == "N":
-            speed = min(5, max(0, round(sensor.speed_obd * 0.15)))
-            rpm = max(850, round(sensor.engine_rpm + control.throttle * 0.25))
-            driving = {
-                "km": round(self.km, 2),
-                "speed": speed,
-                "rpm": rpm,
-                "gear": control.gear,
-            }
-            sensor.speed_obd = float(speed)
-            sensor.engine_rpm = float(rpm)
-            return driving, sensor
-
-        speed = max(0, round(sensor.speed_obd - control.brake * 0.45))
-        rpm = max(780, round(sensor.engine_rpm + control.throttle * 0.35 - control.brake * 3.2))
-
-        if control.gear == "R":
-            speed = min(12, speed)
-            rpm = max(850, min(2200, rpm))
-
-        self.km += speed / 3600
-
-        driving = {
-            "km": round(self.km, 2),
-            "speed": speed,
-            "rpm": rpm,
-            "gear": control.gear,
-        }
-        sensor.speed_obd = float(speed)
-        sensor.engine_rpm = float(rpm)
-        return driving, sensor
-
-    def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
+    def _build_sample_locked(self, control: ControlCommand, offset_sec: int) -> dict[str, Any]:
+        sample_at = datetime.now(timezone.utc)
+        sensor = self._next_sensor_state_locked(control)
         return {
             "vehicleId": control.vehicleId,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "source": "VIRTUAL_HPC",
+            "timestamp": sample_at.isoformat(),
+            "offsetSec": offset_sec,
             "scenarioId": control.scenarioId,
-            "scenarioLabel": control.scenarioLabel,
-            "scenarioActive": control.scenarioActive,
-            "snapshotWindowSec": self.snapshot_window_sec,
-            "sampleIntervalSec": self.sample_interval_sec,
-            "samples": list(self.sample_buffer),
+            "faultScenarioId": control.faultScenarioId,
+            "gear": control.gear,
+            "drivingState": DRIVING_STATE_BY_GEAR[control.gear],
+            "symptoms": control.symptoms,
+            "triggerMode": control.triggerMode,
+            "autoDetectEnabled": control.autoDetectEnabled,
+            "sensors": self._sensor_to_public_dict(sensor),
+        }
+
+    def _next_sensor_state_locked(self, control: ControlCommand) -> SensorState:
+        row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
+        sensor = base_sensor_state(row)
+        sensor = self._apply_driver_input(sensor, control)
+        sensor = apply_scenario_effects(sensor, control.faultScenarioId, control.throttle, control.brake)
+
+        if control.gear == "P":
+            sensor.speed_obd = 0.0
+            sensor.engine_rpm = 850.0
+            sensor.throttle_position = 0.0
+            sensor.accelerator_pedal_position_d = 0.0
+            sensor.engine_load = min(sensor.engine_load, 8.0)
+            logger.info("[SIMULATOR] sample generated gear=P speed=0 rpm=850")
+            return sensor
+
+        if control.gear == "N":
+            sensor.speed_obd = float(min(5, max(0, round(sensor.speed_obd * 0.12 + control.throttle * 0.08))))
+            sensor.engine_rpm = float(max(850, round(sensor.engine_rpm + control.throttle * 3.8)))
+            return sensor
+
+        speed = max(0, sensor.speed_obd - control.brake * 0.45)
+        rpm = max(780, sensor.engine_rpm + control.throttle * 4.2 - control.brake * 7.0)
+
+        if control.gear == "R":
+            speed = min(12.0, speed)
+            rpm = min(2200.0, max(850.0, rpm))
+
+        if control.gear == "D":
+            self.km += max(0.0, speed) / 3600
+
+        sensor.speed_obd = float(round(speed, 2))
+        sensor.engine_rpm = float(round(rpm, 2))
+        return sensor
+
+    def _apply_driver_input(self, sensor: SensorState, control: ControlCommand) -> SensorState:
+        sensor.throttle_position = self._clamp(sensor.throttle_position * 0.35 + control.throttle * 0.65, 0.0, 100.0)
+        sensor.accelerator_pedal_position_d = self._clamp(
+            control.throttle * 0.92 - control.brake * 0.08,
+            0.0,
+            100.0,
+        )
+        sensor.engine_load = self._clamp(
+            sensor.engine_load + control.throttle * 0.32 - control.brake * 0.18,
+            0.0,
+            100.0,
+        )
+        sensor.fuel_flow_rate = max(0.4, sensor.fuel_flow_rate + control.throttle * 0.02 - control.brake * 0.006)
+        sensor.mass_air_flow_rate = max(1.0, sensor.mass_air_flow_rate + control.throttle * 0.12 - control.brake * 0.04)
+        sensor.intake_manifold_pressure = self._clamp(
+            sensor.intake_manifold_pressure + control.throttle * 0.45 - control.brake * 0.15,
+            95.0,
+            140.0,
+        )
+        return sensor
+
+    def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
+        samples = list(self.sample_buffer)
+        latest_sensors = samples[-1]["sensors"]
+        window_start = samples[0]["timestamp"]
+        window_end = samples[-1]["timestamp"]
+
+        averaged_sensors = {
+            key: round(sum(sample["sensors"][key] for sample in samples) / len(samples), 2)
+            for key in latest_sensors
+        }
+
+        return {
+            "vehicleId": control.vehicleId,
+            "windowStart": window_start,
+            "windowEnd": window_end,
+            "ecuSignals": {
+                "engineLoad": averaged_sensors["engineLoad"],
+                "engineCoolantTemperature": averaged_sensors["engineCoolantTemperature"],
+                "intakeAirTemperature": averaged_sensors["intakeAirTemperature"],
+                "fuelFlowRatePerHour": averaged_sensors["fuelFlowRatePerHour"],
+                "massAirFlowRate": averaged_sensors["massAirFlowRate"],
+                "egrCommanded": averaged_sensors["egrCommanded"],
+                "egrError": averaged_sensors["egrError"],
+                "exhaustPressureBank1": averaged_sensors["exhaustPressureBank1"],
+                "dpfBank1DeltaPressure": averaged_sensors["dpfBank1DeltaPressure"],
+                "dpfBank1InletTemperature": averaged_sensors["dpfBank1InletTemperature"],
+                "intakeManifoldPressure": averaged_sensors["intakeManifoldPressure"],
+            },
+            "nodeSignals": {
+                "engineRpm": latest_sensors["engineRpm"],
+                "speedObd": latest_sensors["speedObd"],
+                "throttlePosition": latest_sensors["throttlePosition"],
+                "acceleratorPedalPositionD": latest_sensors["acceleratorPedalPositionD"],
+                "throttle": float(control.throttle),
+                "brake": float(control.brake),
+            },
+            "scenarioTag": control.faultScenarioId,
         }
 
     def _send_snapshot_payload(self, payload: dict[str, Any]) -> None:
         logger.info(
-            "[SIMULATOR] snapshot sending vehicleId=%s scenarioId=%s samples=%s url=%s",
-            payload["vehicleId"],
-            payload["scenarioId"],
-            len(payload["samples"]),
+            "[SIM] sending 10 samples window to backend scenarioId=%s sampleCount=%s url=%s",
+            payload["scenarioTag"],
+            self.snapshot_window_sec,
             self.backend_sensor_data_url,
         )
         try:
@@ -290,21 +291,22 @@ class SimulatorService:
                 self.last_send_status = None
                 self.last_send_error = str(error)
             logger.info(
-                "[SIMULATOR] snapshot send failed scenarioId=%s error=%s",
-                payload["scenarioId"],
+                "[SIMULATOR] window send failed scenarioId=%s error=%s",
+                payload["scenarioTag"],
                 error,
             )
             return
 
         with self._lock:
-            self.last_snapshot_sent_at = payload["timestamp"]
+            self.last_snapshot_sent_at = payload["windowEnd"]
             self.last_send_status = status_code
             self.last_send_error = None
         logger.info(
-            "[SIMULATOR] snapshot sent status_code=%s scenarioId=%s samples=%s",
+            "[SIM] 10 samples window sent to backend scenarioId=%s gear=%s sampleCount=%s response_status=%s",
+            payload["scenarioTag"],
+            self.latest_control.gear,
+            self.snapshot_window_sec,
             status_code,
-            payload["scenarioId"],
-            len(payload["samples"]),
         )
 
     def _send_snapshot_request(self, payload: dict[str, Any]) -> int:
@@ -317,3 +319,27 @@ class SimulatorService:
         )
         with request.urlopen(req, timeout=3) as response:
             return response.status
+
+    @staticmethod
+    def _sensor_to_public_dict(sensor: SensorState) -> dict[str, float]:
+        return {
+            "engineRpm": round(sensor.engine_rpm, 2),
+            "speedObd": round(sensor.speed_obd, 2),
+            "throttlePosition": round(sensor.throttle_position, 2),
+            "acceleratorPedalPositionD": round(sensor.accelerator_pedal_position_d, 2),
+            "engineLoad": round(sensor.engine_load, 2),
+            "engineCoolantTemperature": round(sensor.coolant_temp, 2),
+            "intakeAirTemperature": round(sensor.intake_air_temp, 2),
+            "fuelFlowRatePerHour": round(sensor.fuel_flow_rate, 2),
+            "massAirFlowRate": round(sensor.mass_air_flow_rate, 2),
+            "egrCommanded": round(sensor.egr_commanded, 2),
+            "egrError": round(sensor.egr_error, 2),
+            "exhaustPressureBank1": round(sensor.exhaust_pressure_bank1, 2),
+            "dpfBank1DeltaPressure": round(sensor.dpf_bank1_delta_pressure, 2),
+            "dpfBank1InletTemperature": round(sensor.dpf_bank1_inlet_temp, 2),
+            "intakeManifoldPressure": round(sensor.intake_manifold_pressure, 2),
+        }
+
+    @staticmethod
+    def _clamp(value: float, minimum: float, maximum: float) -> float:
+        return max(minimum, min(maximum, value))
