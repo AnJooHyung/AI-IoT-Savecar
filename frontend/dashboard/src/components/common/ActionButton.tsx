@@ -16,14 +16,18 @@ const variantStyles = {
 export const ActionButton = ({
   children,
   className = "",
+  disabled,
   fullWidth,
   variant = "primary",
   ...props
 }: ActionButtonProps) => (
   <button
+    disabled={disabled}
     className={`rounded-2xl px-5 py-3 text-sm font-medium tracking-[0.02em] transition ${variantStyles[variant]} ${
       fullWidth ? "w-full" : ""
-    } ${className} active:scale-[0.98]`}
+    } ${
+      disabled ? "cursor-not-allowed opacity-45 hover:bg-inherit active:scale-100" : "active:scale-[0.98]"
+    } ${className}`}
     {...props}
   >
     {children}

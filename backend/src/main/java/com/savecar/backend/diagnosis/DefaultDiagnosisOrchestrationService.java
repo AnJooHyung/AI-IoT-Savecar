@@ -75,11 +75,15 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 diagnosisResult,
                 toLegacyAiDiagnosisRequest(request)
         );
+        String gear = simulatorClient.getDrivingState()
+                .map(com.savecar.backend.simulator.dto.SimulatorDrivingState::gear)
+                .orElse("D");
         LightTelemetryMessage telemetry = new LightTelemetryMessage(
                 request.vehicleId(),
                 request.nodeSignals().speedObd().intValue(),
+                request.nodeSignals().speedObd().intValue(),
                 request.nodeSignals().engineRpm().intValue(),
-                "D",
+                gear,
                 request.windowEnd().toInstant()
         );
 
@@ -125,6 +129,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
         LightTelemetryMessage telemetry = new LightTelemetryMessage(
                 request.vehicleId(),
+                drivingState.speed(),
                 drivingState.speed(),
                 drivingState.rpm(),
                 drivingState.gear(),
@@ -264,6 +269,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return new LightTelemetryMessage(
                 request.vehicleId(),
                 sample.driving().speed(),
+                sample.driving().speed(),
                 sample.driving().rpm(),
                 sample.driving().gear(),
                 request.timestamp().toInstant()
@@ -275,6 +281,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             DiagnosisResult diagnosisResult,
             Optional<WatchGuidance> watchGuidance
     ) {
+        dashboardPushService.pushLightTelemetry(telemetry);
         dashboardPushService.pushDiagnosis(
                 dashboardDiagnosisMapper.toDashboardDiagnosisMessage(diagnosisResult, watchGuidance)
         );

@@ -22,9 +22,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint(endpoint).setAllowedOriginPatterns("*");
-        registry.addEndpoint(endpoint + "/dashboard").setAllowedOriginPatterns("*");
-        registry.addEndpoint(endpoint + "-sockjs").setAllowedOriginPatterns("*").withSockJS();
+        registry.addEndpoint(endpoint).setAllowedOriginPatterns("*").withSockJS();
+        registry.addEndpoint(endpoint + "/dashboard").setAllowedOriginPatterns("*").withSockJS();
+        registry.addEndpoint(endpoint + "-native").setAllowedOriginPatterns("*");
     }
 
     @Override

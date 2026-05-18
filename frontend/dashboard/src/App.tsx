@@ -1,7 +1,5 @@
 import { AnimatePresence, motion, type Transition } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
-import { fetchDashboardBootstrap, requestManualDiagnosis } from "./api/dashboardApi";
-import { env } from "./api/env";
 import { initializeWebsocketClient, triggerMockDiagnosis } from "./api/websocketClient";
 import { CheckCompleteScreen } from "./components/dashboard/CheckCompleteScreen";
 import { MainDashboardScreen } from "./components/dashboard/MainDashboardScreen";
@@ -33,7 +31,7 @@ function App() {
     diagnosis,
     currentQuestionIndex,
     updateTelemetry,
-    syncStatus,
+    receiveDiagnosis,
     startSelfCheck,
     answerQuestion,
     showResult,
@@ -41,40 +39,13 @@ function App() {
   } = useDashboardStore();
 
   useEffect(() => {
-    let cancelled = false;
-
-    void fetchDashboardBootstrap()
-      .then((bootstrap) => {
-        if (cancelled) {
-          return;
-        }
-
-        updateTelemetry(bootstrap.telemetry);
-        syncStatus(bootstrap.vehicleStatus, bootstrap.diagnosis);
-
-        if (bootstrap.errors.length > 0) {
-          console.warn("Dashboard bootstrap completed with errors.", bootstrap.errors);
-          setNotice("일부 API 연결에 실패했습니다. 콘솔 로그를 확인하세요.");
-        }
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return;
-        }
-        console.warn("Failed to load dashboard bootstrap.", error);
-        setNotice("초기 차량 상태 API 연결에 실패했습니다.");
-      });
-
     const cleanup = initializeWebsocketClient({
       onTelemetry: updateTelemetry,
-      onStatus: syncStatus,
+      onDiagnosis: receiveDiagnosis,
     });
 
-    return () => {
-      cancelled = true;
-      cleanup();
-    };
-  }, [syncStatus, updateTelemetry]);
+    return cleanup;
+  }, [receiveDiagnosis, updateTelemetry]);
 
   useEffect(() => {
     if (!notice) {
@@ -130,14 +101,7 @@ function App() {
                 triggerMockDiagnosis();
                 return;
               }
-              void requestManualDiagnosis()
-                .then(() => {
-                  setNotice(`진단 요청을 전송했습니다. (${env.vehicleId})`);
-                })
-                .catch((error) => {
-                  console.warn("Failed to request manual diagnosis.", error);
-                  setNotice("진단 요청 API 연결에 실패했습니다.");
-                });
+              setNotice("실시간 진단 수신을 대기 중입니다.");
             }}
             onOpenHistory={() => setNotice("전체 내역 기능은 준비 중입니다.")}
           />

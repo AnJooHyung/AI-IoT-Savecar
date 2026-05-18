@@ -11,9 +11,13 @@ import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import com.savecar.backend.websocket.DashboardCompatibilityMessage;
 import com.savecar.backend.websocket.DashboardCompatibilityMapper;
 import com.savecar.backend.websocket.DashboardDiagnosisMapper;
+import com.savecar.backend.telemetry.dto.LightTelemetryMessage;
 import com.savecar.backend.simulator.dto.AirIntakeEcuSnapshot;
 import com.savecar.backend.simulator.dto.EngineEcuSnapshot;
 import com.savecar.backend.simulator.dto.ExhaustEcuSnapshot;
+import com.savecar.backend.simulator.dto.LegacyEcuSignals;
+import com.savecar.backend.simulator.dto.LegacyNodeSignals;
+import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
 import com.savecar.backend.simulator.dto.SimulatorDrivingState;
 import com.savecar.backend.simulator.dto.SimulatorEcuGroups;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
@@ -35,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.eq;
 
 @ExtendWith(MockitoExtension.class)
 class DefaultDiagnosisOrchestrationServiceTest {
@@ -98,6 +103,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         verify(diagnosisClient, times(1)).requestDiagnosis(aiRequest);
         verify(gptEnrichmentService, times(1)).enrichIfWatch(diagnosisResult, aiRequest);
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
+        verify(dashboardPushService, times(1)).pushLightTelemetry(any());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
         verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
     }
@@ -137,6 +143,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         verify(diagnosisClient, times(1)).requestDiagnosis(aiRequest);
         verify(gptEnrichmentService, times(1)).enrichIfWatch(diagnosisResult, aiRequest);
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
+        verify(dashboardPushService, times(1)).pushLightTelemetry(any());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
         verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
     }
@@ -169,6 +176,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         assertEquals(VehicleStatus.WATCH, fallbackDiagnosis.status());
         assertEquals("DIESEL-001", fallbackDiagnosis.vehicleId());
         assertEquals(3, fallbackDiagnosis.evidence().size());
+        verify(dashboardPushService).pushLightTelemetry(any());
         verify(dashboardPushService).pushDiagnosis(any());
         verify(dashboardPushService).pushDashboardCompatibility(any());
     }
@@ -207,8 +215,37 @@ class DefaultDiagnosisOrchestrationServiceTest {
         diagnosisOrchestrationService.handleSimulatorSnapshot(sampleRequest(true, "SMELL_EXHAUST"));
 
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
+        verify(dashboardPushService, times(1)).pushLightTelemetry(any());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
         verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
+    }
+
+    @Test
+    void usesSimulatorDrivingStateGearForLegacyTrackBTelemetry() {
+        LegacyTrackBRequest request = new LegacyTrackBRequest(
+                "DIESEL-001",
+                OffsetDateTime.parse("2026-05-14T12:00:00Z"),
+                OffsetDateTime.parse("2026-05-14T12:00:10Z"),
+                new LegacyEcuSignals(42.0, 69.0, 8.0, 1.56, 6.82, 12.0, 0.5, 5.1, 2.14, 256.47, 45.0),
+                new LegacyNodeSignals(3200.0, 78.0, 45.0, 40.0, 45.0, 0.0),
+                "SMELL_EXHAUST"
+        );
+        ArgumentCaptor<LightTelemetryMessage> telemetryCaptor = ArgumentCaptor.forClass(LightTelemetryMessage.class);
+
+        when(gptEnrichmentService.enrichIfWatch(any(), any())).thenReturn(Optional.empty());
+        when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), eq(Optional.empty())))
+                .thenReturn(normalDashboardMessage());
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any())).thenReturn(compatibilityMessage());
+        when(simulatorClient.getDrivingState()).thenReturn(Optional.of(new SimulatorDrivingState(18420.7, 0, 820, "P")));
+
+        diagnosisOrchestrationService.handleLegacyTrackBRequest(request);
+
+        verify(dashboardPushService).pushLightTelemetry(telemetryCaptor.capture());
+        LightTelemetryMessage telemetry = telemetryCaptor.getValue();
+        assertEquals("P", telemetry.gear());
+        assertEquals(78, telemetry.speed());
+        assertEquals(3200, telemetry.rpm());
+        verify(dashboardPushService).pushDiagnosis(any());
     }
 
     private DashboardDiagnosisMessage normalDashboardMessage() {

@@ -1,20 +1,13 @@
 import { Client } from "@stomp/stompjs";
+import SockJS from "sockjs-client";
 import { createMockTelemetryStream } from "../data/mockTelemetry";
 import { mockDiagnosis } from "../data/mockDiagnosis";
 import type { DiagnosisPayload } from "../types/diagnosis";
-import type { LightTelemetry, VehicleStatus } from "../types/telemetry";
-import {
-  mapBackendStatus,
-  mapDiagnosisPushToDiagnosis,
-  mapTelemetryMessageToTelemetry,
-  type BackendDiagnosisPushMessage,
-  type BackendLightTelemetryMessage,
-} from "./adapters";
-import { buildWebSocketUrl, dashboardTopics, env } from "./env";
+import type { LightTelemetry } from "../types/telemetry";
 
 type ClientCallbacks = {
   onTelemetry: (telemetry: LightTelemetry) => void;
-  onStatus: (status: VehicleStatus, diagnosis: DiagnosisPayload | null) => void;
+  onDiagnosis: (diagnosis: DiagnosisPayload) => void;
 };
 
 let triggerMockDiagnosisInternal: (() => void) | null = null;
@@ -25,17 +18,17 @@ export const triggerMockDiagnosis = () => {
 
 export const initializeWebsocketClient = ({
   onTelemetry,
-  onStatus,
+  onDiagnosis,
 }: ClientCallbacks): (() => void) => {
-  const useMock = env.useMock;
+  const useMock = import.meta.env.VITE_USE_MOCK === "true";
 
   if (useMock) {
     const stopTelemetry = createMockTelemetryStream(onTelemetry);
     const diagnosisTimer = window.setTimeout(() => {
-      onStatus(mockDiagnosis.status, structuredClone(mockDiagnosis));
+      onDiagnosis(mockDiagnosis);
     }, 5000);
 
-    triggerMockDiagnosisInternal = () => onStatus(mockDiagnosis.status, structuredClone(mockDiagnosis));
+    triggerMockDiagnosisInternal = () => onDiagnosis(structuredClone(mockDiagnosis));
 
     return () => {
       stopTelemetry();
@@ -44,51 +37,64 @@ export const initializeWebsocketClient = ({
     };
   }
 
-  const client = new Client({
-    brokerURL: buildWebSocketUrl(),
-    reconnectDelay: 5000,
-  });
+  const rawEndpoint = import.meta.env.VITE_WS_URL || "/ws";
+  const endpoint = rawEndpoint.replace(/^ws/i, "http");
+  let client: Client | null = null;
 
-  client.onConnect = () => {
-    client.subscribe(dashboardTopics.telemetry, (message) => {
-      try {
-        const payload = JSON.parse(message.body) as BackendLightTelemetryMessage;
-        if (payload.vehicleId === env.vehicleId) {
-          onTelemetry(mapTelemetryMessageToTelemetry(payload));
-        }
-      } catch (error) {
-        console.warn("Failed to parse telemetry topic payload.", error);
-      }
+  try {
+    client = new Client({
+      webSocketFactory: () => new SockJS(endpoint),
+      reconnectDelay: 4000,
     });
 
-    client.subscribe(dashboardTopics.diagnosis, (message) => {
-      try {
-        const payload = JSON.parse(message.body) as BackendDiagnosisPushMessage;
-        if (payload.telemetry?.vehicleId === env.vehicleId) {
-          onTelemetry(mapTelemetryMessageToTelemetry(payload.telemetry));
+    client.onConnect = () => {
+      client?.subscribe("/topic/telemetry/light", (message) => {
+        try {
+          const payload = JSON.parse(message.body) as Partial<LightTelemetry>;
+          if (
+            typeof payload.speed !== "number" ||
+            typeof payload.rpm !== "number" ||
+            typeof payload.gear !== "string"
+          ) {
+            console.warn("Invalid telemetry payload received.", payload);
+            return;
+          }
+
+          onTelemetry({
+            speed: payload.speed,
+            rpm: payload.rpm,
+            gear: payload.gear,
+          });
+        } catch (error) {
+          console.warn("Failed to parse telemetry payload.", error);
         }
+      });
 
-        if (payload.diagnosis?.vehicleId === env.vehicleId) {
-          onStatus(mapBackendStatus(payload.diagnosis), mapDiagnosisPushToDiagnosis(payload));
+      client?.subscribe("/topic/diagnosis", (message) => {
+        try {
+          const payload = JSON.parse(message.body) as DiagnosisPayload;
+          onDiagnosis(payload);
+        } catch (error) {
+          console.warn("Failed to parse diagnosis payload.", error);
         }
-      } catch (error) {
-        console.warn("Failed to parse diagnosis topic payload.", error);
-      }
-    });
-  };
+      });
+    };
 
-  client.onStompError = (frame) => {
-    console.warn("WebSocket connection failed.", frame.headers.message);
-  };
+    client.onStompError = () => {
+      console.warn("STOMP error received.");
+    };
 
-  client.onWebSocketError = () => {
-    console.warn("WebSocket transport connection failed.");
-  };
+    client.onWebSocketError = () => {
+      console.warn("WebSocket connection failed.");
+    };
 
-  client.activate();
+    client.activate();
+  } catch (error) {
+    console.warn("WebSocket client initialization failed.", error);
+  }
 
   return () => {
     triggerMockDiagnosisInternal = null;
-    client.deactivate();
+    client?.deactivate();
   };
 };

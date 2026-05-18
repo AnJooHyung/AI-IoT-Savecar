@@ -20,6 +20,7 @@ public class DefaultLightTelemetryService implements LightTelemetryService {
         LightTelemetryMessage message = new LightTelemetryMessage(
                 request.vehicleId(),
                 request.speedKmh(),
+                request.speedKmh(),
                 request.rpm(),
                 request.gear(),
                 Instant.now()

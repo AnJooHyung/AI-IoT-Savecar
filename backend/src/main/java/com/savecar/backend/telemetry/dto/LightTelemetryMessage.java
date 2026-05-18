@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record LightTelemetryMessage(
         String vehicleId,
+        Integer speed,
         Integer speedKmh,
         Integer rpm,
         String gear,
