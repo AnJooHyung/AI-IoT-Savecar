@@ -7,4 +7,6 @@ public interface DashboardPushService {
     void pushLightTelemetry(LightTelemetryMessage message);
 
     void pushDiagnosis(DashboardDiagnosisMessage message);
+
+    void pushDashboardCompatibility(DashboardCompatibilityMessage message);
 }

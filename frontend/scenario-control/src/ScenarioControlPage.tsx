@@ -1,10 +1,5 @@
-<<<<<<< HEAD
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-=======
-import { useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
 import {
   applyFaultScenarioSelection,
   applyGearSelection,
@@ -33,17 +28,6 @@ const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
 const SIMULATOR_BASE_URL = 'http://localhost:8000'
 const REQUEST_TIMEOUT_MS = 5000
 
-<<<<<<< HEAD
-function ScenarioIcon({ scenario }: { scenario: ScenarioDefinition }) {
-  const iconMap = {
-    NORMAL: '✓',
-    SMELL_EXHAUST: '💨',
-    SMELL_BURNING: '🔥',
-    SMELL_FUEL: '⛽',
-  } as const
-
-  return <span className={`scenario-card__icon scenario-card__icon--${scenario.accent}`}>{iconMap[scenario.id]}</span>
-=======
 function SectionTitle({
   order,
   title,
@@ -62,7 +46,6 @@ function SectionTitle({
       {caption ? <p className="section-heading__caption">{caption}</p> : null}
     </div>
   )
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
 }
 
 function StatusCheckIcon() {
@@ -297,7 +280,6 @@ export function ScenarioControlPage() {
 
   const payload = useMemo(() => buildControlPayload(formState), [formState])
 
-<<<<<<< HEAD
   useEffect(() => {
     let active = true
 
@@ -326,11 +308,7 @@ export function ScenarioControlPage() {
     }
   }, [])
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-=======
   async function sendControl(message: string) {
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
     setIsSubmitting(true)
     setSubmitState({ type: 'idle', message: '' })
 
@@ -375,39 +353,37 @@ export function ScenarioControlPage() {
     }
   }
 
-<<<<<<< HEAD
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await sendControl('시나리오 적용 완료')
+  }
+
+  function handleDiagnosisStart() {
+    setSubmitState({
+      type: 'success',
+      message: '진단 시작은 대시보드에서 요청합니다.',
+    })
+  }
+
   const connectionLabel =
     connectionState === 'connected'
       ? '시뮬레이터 연결됨'
       : connectionState === 'disconnected'
         ? '시뮬레이터 연결 안 됨'
         : '시뮬레이터 확인 중'
-=======
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    await sendControl('시나리오 적용 완료')
-  }
-
-  async function handleDiagnosisStart() {
-    await sendControl('진단 시작 요청 완료')
-  }
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
 
   return (
     <div className="scenario-page">
       <header className="scenario-header">
-<<<<<<< HEAD
-        <h1 className="scenario-header__title">시나리오 생성 웹</h1>
-        <div className="connection-badge" aria-label={connectionLabel}>
-          <span className="connection-badge__dot" />
-          <span>{connectionLabel}</span>
-=======
         <div className="scenario-header__brand">
           <span className="scenario-header__logo" aria-hidden="true">
             <EngineIcon />
           </span>
-          <h1 className="scenario-header__title">디젤차 이상 진단 시나리오</h1>
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
+          <h1 className="scenario-header__title">고장 시나리오 제어</h1>
+        </div>
+        <div className="connection-badge" aria-label={connectionLabel}>
+          <span className="connection-badge__dot" />
+          <span>{connectionLabel}</span>
         </div>
       </header>
 
@@ -432,7 +408,7 @@ export function ScenarioControlPage() {
           <SectionTitle
             order={2}
             title="운전자 체감 이상"
-            caption="운전자가 실제로 느낀 이상을 함께 입력"
+            caption="실제 사용자가 먼저 느낄 수 있는 증상을 선택합니다."
           />
           <div className="symptom-grid">
             {symptomDefinitions.map((symptom) => (
@@ -532,7 +508,7 @@ export function ScenarioControlPage() {
           <button
             type="button"
             className="action-button action-button--primary"
-            onClick={() => void handleDiagnosisStart()}
+            onClick={handleDiagnosisStart}
             disabled={isSubmitting}
           >
             <PlayIcon />

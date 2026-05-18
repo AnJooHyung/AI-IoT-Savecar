@@ -5,6 +5,9 @@ import com.savecar.backend.diagnosis.DiagnosisOrchestrationService;
 import com.savecar.backend.simulator.dto.AirIntakeEcuSnapshot;
 import com.savecar.backend.simulator.dto.EngineEcuSnapshot;
 import com.savecar.backend.simulator.dto.ExhaustEcuSnapshot;
+import com.savecar.backend.simulator.dto.LegacyEcuSignals;
+import com.savecar.backend.simulator.dto.LegacyNodeSignals;
+import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
 import com.savecar.backend.simulator.dto.SimulatorDrivingState;
 import com.savecar.backend.simulator.dto.SimulatorEcuGroups;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
@@ -47,6 +50,25 @@ class SensorDataControllerTest {
                 .andExpect(status().isAccepted());
 
         verify(diagnosisOrchestrationService, times(1)).handleSimulatorSnapshot(any(SimulatorSnapshotRequest.class));
+    }
+
+    @Test
+    void acceptsLegacyTrackBPayload() throws Exception {
+        LegacyTrackBRequest request = new LegacyTrackBRequest(
+                "DIESEL-001",
+                OffsetDateTime.parse("2026-05-14T12:00:00Z"),
+                OffsetDateTime.parse("2026-05-14T12:00:10Z"),
+                new LegacyEcuSignals(42.0, 69.0, 8.0, 1.56, 6.82, 12.0, 0.5, 5.1, 2.14, 256.47, 45.0),
+                new LegacyNodeSignals(3200.0, 78.0, 45.0, 40.0, 45.0, 0.0),
+                "SMELL_EXHAUST"
+        );
+
+        mockMvc.perform(post("/api/diagnosis/track-b/auto")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isAccepted());
+
+        verify(diagnosisOrchestrationService, times(1)).handleLegacyTrackBRequest(any(LegacyTrackBRequest.class));
     }
 
     @Test

@@ -6,7 +6,10 @@ import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
+import com.savecar.backend.simulator.client.SimulatorClient;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
+import com.savecar.backend.websocket.DashboardCompatibilityMessage;
+import com.savecar.backend.websocket.DashboardCompatibilityMapper;
 import com.savecar.backend.websocket.DashboardDiagnosisMapper;
 import com.savecar.backend.simulator.dto.AirIntakeEcuSnapshot;
 import com.savecar.backend.simulator.dto.EngineEcuSnapshot;
@@ -51,6 +54,12 @@ class DefaultDiagnosisOrchestrationServiceTest {
     @Mock
     private DashboardDiagnosisMapper dashboardDiagnosisMapper;
 
+    @Mock
+    private DashboardCompatibilityMapper dashboardCompatibilityMapper;
+
+    @Mock
+    private SimulatorClient simulatorClient;
+
     @InjectMocks
     private DefaultDiagnosisOrchestrationService diagnosisOrchestrationService;
 
@@ -82,6 +91,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         when(gptEnrichmentService.enrichIfWatch(diagnosisResult, aiRequest)).thenReturn(Optional.empty());
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(diagnosisResult, Optional.empty()))
                 .thenReturn(normalDashboardMessage());
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any())).thenReturn(compatibilityMessage());
 
         diagnosisOrchestrationService.handleSimulatorSnapshot(sampleRequest(false, "NORMAL"));
 
@@ -89,6 +99,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         verify(gptEnrichmentService, times(1)).enrichIfWatch(diagnosisResult, aiRequest);
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
+        verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
     }
 
     @Test
@@ -119,6 +130,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         when(gptEnrichmentService.enrichIfWatch(diagnosisResult, aiRequest)).thenReturn(Optional.empty());
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(diagnosisResult, Optional.empty()))
                 .thenReturn(normalDashboardMessage());
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any())).thenReturn(compatibilityMessage());
 
         diagnosisOrchestrationService.handleSimulatorSnapshot(sampleRequest(true, "SMELL_EXHAUST"));
 
@@ -126,6 +138,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         verify(gptEnrichmentService, times(1)).enrichIfWatch(diagnosisResult, aiRequest);
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
+        verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
     }
 
     @Test
@@ -147,6 +160,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         when(diagnosisClient.requestDiagnosis(aiRequest)).thenThrow(new UnsupportedOperationException("not implemented"));
         when(gptEnrichmentService.enrichIfWatch(any(), any())).thenReturn(Optional.empty());
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any())).thenReturn(normalDashboardMessage());
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any())).thenReturn(compatibilityMessage());
 
         diagnosisOrchestrationService.handleSimulatorSnapshot(request);
 
@@ -156,6 +170,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         assertEquals("DIESEL-001", fallbackDiagnosis.vehicleId());
         assertEquals(3, fallbackDiagnosis.evidence().size());
         verify(dashboardPushService).pushDiagnosis(any());
+        verify(dashboardPushService).pushDashboardCompatibility(any());
     }
 
     @Test
@@ -187,11 +202,13 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 .thenThrow(new IllegalStateException("gpt unavailable"));
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(diagnosisResult, Optional.empty()))
                 .thenReturn(normalDashboardMessage());
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any())).thenReturn(compatibilityMessage());
 
         diagnosisOrchestrationService.handleSimulatorSnapshot(sampleRequest(true, "SMELL_EXHAUST"));
 
         verify(dashboardDiagnosisMapper, times(1)).toDashboardDiagnosisMessage(diagnosisResult, Optional.empty());
         verify(dashboardPushService, times(1)).pushDiagnosis(any());
+        verify(dashboardPushService, times(1)).pushDashboardCompatibility(any());
     }
 
     private DashboardDiagnosisMessage normalDashboardMessage() {
@@ -205,6 +222,10 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 List.of(),
                 null
         );
+    }
+
+    private DashboardCompatibilityMessage compatibilityMessage() {
+        return new DashboardCompatibilityMessage(null, null, null);
     }
 
     private SimulatorSnapshotRequest sampleRequest(boolean scenarioActive, String scenarioId) {

@@ -1,6 +1,7 @@
 package com.savecar.backend.simulator.client;
 
 import com.savecar.backend.simulator.dto.ConsoleRelayRequest;
+import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
 import com.savecar.backend.simulator.dto.SimulatorBufferStatus;
 import com.savecar.backend.simulator.dto.SimulatorDrivingState;
 import com.savecar.backend.simulator.dto.SimulatorLatestControl;
@@ -32,21 +33,38 @@ public class WebClientSimulatorClient implements SimulatorClient {
 
     @Override
     public Optional<SimulatorLatestControl> getLatestControl() {
-        throw new UnsupportedOperationException("Simulator latest control client skeleton is not implemented yet.");
+        return simulatorWebClient.get()
+                .uri(controlLatestPath)
+                .retrieve()
+                .bodyToMono(SimulatorLatestControl.class)
+                .blockOptional();
     }
 
     @Override
     public Optional<SimulatorDrivingState> getDrivingState() {
-        throw new UnsupportedOperationException("Simulator driving state client skeleton is not implemented yet.");
+        return simulatorWebClient.get()
+                .uri(drivingStatePath)
+                .retrieve()
+                .bodyToMono(SimulatorDrivingState.class)
+                .blockOptional();
     }
 
     @Override
     public Optional<SimulatorBufferStatus> getBufferStatus() {
-        throw new UnsupportedOperationException("Simulator buffer status client skeleton is not implemented yet.");
+        return simulatorWebClient.get()
+                .uri(bufferStatusPath)
+                .retrieve()
+                .bodyToMono(SimulatorBufferStatus.class)
+                .blockOptional();
     }
 
     @Override
     public void relayConsoleCommand(ConsoleRelayRequest request) {
         throw new UnsupportedOperationException("Simulator console relay client skeleton is not implemented yet.");
+    }
+
+    @Override
+    public void requestManualDiagnosis(ManualDiagnosisRequest request) {
+        // Current simulator does not expose a dedicated manual diagnosis request endpoint.
     }
 }

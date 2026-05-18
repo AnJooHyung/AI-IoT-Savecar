@@ -76,7 +76,6 @@ app = FastAPI(title="Scenario Simulator", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-<<<<<<< HEAD
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -85,9 +84,6 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5174",
     ],
-=======
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
->>>>>>> 9b8be0da50b19d611edb93f3566a073a2415fa33
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
