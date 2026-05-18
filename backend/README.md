@@ -1,19 +1,18 @@
 # Backend
 
 ## 역할
-Spring Boot Backend는 Savecar의 중심 오케스트레이터다. Track A 실시간 수신, Track B 자동/수동 진단 흐름 처리, dashboard WebSocket push, AI Server 연동, GPT 결과 통합, simulator-console 연계 이벤트 수신을 담당한다.
+Spring Boot Backend는 Savecar의 중심 오케스트레이터다. Track A 실시간 수신, Track B snapshot 수신, dashboard WebSocket push, AI Server 연동, GPT 결과 통합을 담당한다.
 
 ## 책임과 비책임
 - 책임
-  - Simulator의 Track A `VehicleTelemetry` 수신
+  - Simulator의 Track A `LightTelemetryRequest` 수신
   - Track A를 DB에 저장하지 않고 dashboard로 WebSocket push
-  - Track B 자동 수집형 `EcuWindow` 수신
-  - dashboard의 `진단` 요청을 받아 simulator에 최근 10초 `EcuWindow` 요청
-  - simulator가 반환한 `EcuWindow`를 AI Server로 전달
+  - simulator가 `POST /sensor/data`로 보내는 10초 snapshot 수신
+  - simulator snapshot 원형 DTO를 보존하면서 AI Server 전달용 요청 DTO로 매핑
+  - 매핑한 AI 요청 DTO를 AI Server로 전달
   - `DiagnosisResult` 수신
   - `WATCH`일 때만 GPT API 호출
   - AI 결과와 GPT JSON 결과를 통합해 dashboard로 WebSocket push
-  - console 조작 결과에 따라 simulator가 보내는 ECU 값 변화를 수신해 dashboard에 반영
 - 비책임
   - dashboard UI 구현
   - console UI 구현
@@ -25,6 +24,8 @@ Spring Boot Backend는 Savecar의 중심 오케스트레이터다. Track A 실�
 현재 Backend DTO와 client는 계약 기반 skeleton이다. `frontend`, `simulator`, `ai-server` 팀 코드가 나중에 유입되면 실제 endpoint, path, payload에 맞춰 Backend 내부 client와 DTO 매핑을 조정할 수 있어야 한다.
 
 simulator, AI Server, dashboard 연동은 강결합 구현이 아니라 교체 가능한 client/DTO 구조를 유지한다. 외부 GPT API 연동 구현은 Backend 범위이며 `backend/` 안에서 유지한다.
+
+현재 scenario-control 프론트는 Backend가 아니라 simulator를 직접 호출한다. Backend는 현 시점에서 console relay를 핵심 경로로 사용하지 않고, simulator에서 push되는 Track B snapshot과 Track A 계약에 집중한다.
 
 ### Track A light telemetry 수신 계약
 - 이름: `LightTelemetryRequest`
@@ -38,27 +39,29 @@ simulator, AI Server, dashboard 연동은 강결합 구현이 아니라 교체 �
   - `rpm`
   - `gear`
 - gear 허용값: `P`, `R`, `N`, `D`
+- dashboard push payload 최소 필드: `speed`, `rpm`, `gear`
 - WebSocket topic: `/topic/telemetry/light`
 
 ### Track B 자동 수집형 계약
-- 이름: `EcuWindow`
+- 이름: `SimulatorSnapshotRequest`
 - 방향: Simulator -> Backend
+- Endpoint: `POST /sensor/data`
 - 생성 방식: simulator가 각 ECU별 1초 데이터를 10초간 누적 후 전송
 - 예시 필드
   - `vehicleId`
-  - `windowStart`
-  - `windowEnd`
-  - `ecuSignals`
-  - `nodeSignals`
-  - `scenarioTag`
+  - `timestamp`
+  - `source`
+  - `scenarioId`
+  - `scenarioLabel`
+  - `scenarioActive`
+  - `snapshotWindowSec`
+  - `sampleIntervalSec`
+  - `samples`
 
-### Track B 수동 진단 트리거 계약
-- 목적: dashboard에서 `진단` 버튼 클릭 시 Backend가 simulator에 최근 10초 진단 window를 요청
-- 흐름: dashboard -> Backend -> simulator -> Backend
-- 응답 payload: `EcuWindow`
+`samples` 내부에는 `driving`, `engineEcu`, `airIntakeEcu`, `exhaustEcu` 그룹이 포함된다.
 
 ### AI Server 요청/응답 계약
-- 요청: `EcuWindow`
+- 요청: `AiDiagnosisRequest`
 - 응답: `DiagnosisResult`
 - 응답 필드 최소 의미
   - `vehicleId`
@@ -84,16 +87,26 @@ simulator, AI Server, dashboard 연동은 강결합 구현이 아니라 교체 �
 
 ### Dashboard push 계약
 - 목적: dashboard에 실시간 상태와 진단 결과를 WebSocket으로 전달
-- 포함 데이터
-  - 최신 `LightTelemetryMessage`
-  - 최신 `DiagnosisResult`
-  - 존재할 경우 `WatchGuidance`
-  - console 조작 반영 후 최신 상태
+- WebSocket endpoint: `/ws`
+- telemetry topic: `/topic/telemetry/light`
+- diagnosis topic: `/topic/diagnosis`
+- telemetry payload 최소 필드
+  - `speed`
+  - `rpm`
+  - `gear`
+- diagnosis payload 필드
+  - `status`
+  - `title`
+  - `anomalyProbability`
+  - `message`
+  - `evidence`
+  - `causes`
+  - `checklist`
+  - `solution`
 
 ### Console 조작 반영 계약
-- 목적: console의 시작/중지, throttle, brake, gear 조작 결과를 simulator가 ECU 값으로 변환해 Backend에 전달
-- 방향: simulator -> Backend
-- 처리 원칙: Backend는 수신 값을 dashboard에 반영한다.
+- 현재 구조: scenario-control 프론트가 `POST http://localhost:8000/control`로 simulator를 직접 호출한다.
+- Backend 역할: simulator 상태 조회용 client 계약 유지, 향후 relay 구조 전환 시 Backend 내부에서만 조정 가능하게 설계
 
 ## 저장 범위
 - Track A는 저장하지 않는다.
@@ -102,15 +115,19 @@ simulator, AI Server, dashboard 연동은 강결합 구현이 아니라 교체 �
 ## 패키지 구조
 - `config`: WebSocket, WebClient, scheduling 설정
 - `common`: 공통 enum과 경로 상수
-- `telemetry`: Track A 수신, DTO, broadcast service
 - `telemetry`: `LightTelemetryRequest`, `LightTelemetryMessage`, controller, validation, broadcast service
-- `simulator`: ECU window/console relay DTO와 simulator client/controller
-- `diagnosis`: AI Server 호출 구조와 진단 orchestration
+- `simulator`: simulator snapshot DTO, 상태 조회 client, 향후 relay용 계약
+- `diagnosis`: AI 요청 DTO, snapshot mapper, AI Server 호출 구조와 진단 orchestration
 - `gpt`: WATCH 후속 GPT 연동 구조와 DTO
 - `websocket`: dashboard push DTO와 STOMP broadcast service
 - `history`: Track B 진단 이력용 JPA skeleton
 
 이 구조는 외부 협업 팀의 실제 구현이 들어와도 Backend 내부만 수정해 연동점을 맞출 수 있도록 분리한 것이다.
+
+## 외부 연동 기준
+- scenario-control 프론트는 현재 `POST http://localhost:8000/control`로 simulator를 직접 호출한다.
+- simulator는 현재 `POST http://localhost:8080/sensor/data`로 Track B snapshot을 Backend에 전달한다.
+- `final_dataset.csv`는 simulator가 정상 주행 기준 데이터로 사용하는 source이며, Backend는 이 데이터에서 파생된 snapshot 신호 의미를 보존하도록 DTO와 매핑을 유지한다.
 
 ## 실행 명령
 현재 단계는 문서 우선 정리 단계다. 아래 명령은 placeholder다.
@@ -125,15 +142,22 @@ cd backend
 - Track A가 dashboard WebSocket으로 정상 push되는지 검증한다.
 - Track A endpoint가 `POST /api/telemetry/light`에서 validation을 수행하는지 검증한다.
 - gear가 `P`, `R`, `N`, `D` 외 값이면 거부되는지 검증한다.
-- Track B 자동 수집형 `EcuWindow` 수신 흐름을 검증한다.
-- dashboard 수동 진단 요청 -> simulator 요청 -> AI 판정 흐름을 검증한다.
+- `POST /sensor/data` snapshot payload가 validation되는지 검증한다.
+- snapshot 수신 시 diagnosis orchestration이 호출되는지 검증한다.
+- `NORMAL` snapshot도 diagnosis topic payload로 변환되는지 검증한다.
 - `NORMAL`일 때 GPT API가 호출되지 않는지 검증한다.
 - `WATCH`일 때만 GPT API가 호출되는지 검증한다.
 - GPT JSON parse 성공/실패 처리 분기를 검증한다.
-- console 유발 ECU 이벤트 수신 후 dashboard 반영이 이뤄지는지 검증한다.
 
 ## 테스트 명령
 ```powershell
 cd backend
 .\gradlew.bat test
 ```
+## Local Dev Default Mode
+
+- `savecar.diagnosis.mode=stub`
+- `savecar.gpt.mode=stub`
+- Native websocket endpoint: `/ws`
+- Optional SockJS compatibility endpoint: `/ws-sockjs`
+- Dashboard websocket URL: `ws://localhost:8080/ws`

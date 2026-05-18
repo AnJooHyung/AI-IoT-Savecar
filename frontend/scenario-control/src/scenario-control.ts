@@ -67,21 +67,21 @@ export const faultScenarioDefinitions: FaultScenarioDefinition[] = [
   {
     id: 'NORMAL',
     label: '정상 주행',
-    description: '기준 상태',
+    description: '기본 상태',
     chip: 'NORMAL',
     accent: 'green',
   },
   {
     id: 'DPF_BLOCKAGE',
     label: 'DPF 막힘',
-    description: '차압 상승',
+    description: '차압 증가',
     chip: 'DPF_BLOCKAGE',
     accent: 'blue',
   },
   {
     id: 'EXHAUST_CATALYST_OVERHEAT',
     label: '배기/촉매 과열',
-    description: '배기 온도 상승',
+    description: '배기 온도 증가',
     chip: 'EXHAUST_OVERHEAT',
     accent: 'orange',
   },
@@ -95,11 +95,11 @@ export const faultScenarioDefinitions: FaultScenarioDefinition[] = [
 ]
 
 export const symptomDefinitions: SymptomDefinition[] = [
-  { id: 'EXHAUST_SMELL', label: '매캐한 배기가스 냄새', accent: 'blue' },
+  { id: 'EXHAUST_SMELL', label: '매연, 배기가스 냄새', accent: 'blue' },
   { id: 'BURNING_SMELL', label: '타는 냄새', accent: 'orange' },
-  { id: 'VIBRATION', label: '진동 느낌', accent: 'slate' },
+  { id: 'VIBRATION', label: '진동 증가', accent: 'slate' },
   { id: 'NOISE', label: '소음', accent: 'slate' },
-  { id: 'POOR_ACCELERATION', label: '차가 잘 안감', accent: 'slate' },
+  { id: 'POOR_ACCELERATION', label: '차량 응답 둔감', accent: 'slate' },
 ]
 
 export const triggerModeDefinitions: TriggerModeDefinition[] = [

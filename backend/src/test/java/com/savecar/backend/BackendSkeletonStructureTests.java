@@ -4,6 +4,7 @@ import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.client.DiagnosisClient;
 import com.savecar.backend.gpt.client.GptClient;
 import com.savecar.backend.simulator.client.SimulatorClient;
+import com.savecar.backend.simulator.controller.SensorDataController;
 import com.savecar.backend.telemetry.controller.LightTelemetryController;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,7 @@ class BackendSkeletonStructureTests {
     @Test
     void skeletonEntryPointsExist() {
         assertNotNull(LightTelemetryController.class);
+        assertNotNull(SensorDataController.class);
         assertNotNull(SimulatorClient.class);
         assertNotNull(DiagnosisClient.class);
         assertNotNull(GptClient.class);

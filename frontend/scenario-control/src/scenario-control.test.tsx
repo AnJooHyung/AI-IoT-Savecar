@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import {
   applyFaultScenarioSelection,
@@ -14,7 +14,7 @@ import {
 } from './scenario-control'
 
 describe('buildControlPayload', () => {
-  it('creates the default dashboard-compatible payload while keeping simulator fields', () => {
+  it('creates the default simulator payload', () => {
     expect(
       buildControlPayload({
         gear: 'D',
@@ -98,28 +98,36 @@ describe('scenario control page', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders the default diesel diagnosis layout', () => {
+  it('renders the default diesel diagnosis layout and health state', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+
     render(
       <MemoryRouter initialEntries={['/scenario-control']}>
         <App />
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('디젤차 이상 진단 시나리오')).toBeInTheDocument()
+    expect(screen.getByText('고장 시나리오 제어')).toBeInTheDocument()
     expect(screen.getByText('고장 시나리오 선택')).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: '배기/촉매 과열 EXHAUST_CATALYST_OVERHEAT' }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '매캐한 배기가스 냄새' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '운전자 직접 진단 요청' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '시나리오 적용' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('시뮬레이터 연결됨')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: '진단 시작' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '시나리오 적용' })).toBeInTheDocument()
   })
 
   it('submits the updated payload to the simulator', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ accepted: true }),
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        return Promise.resolve({ ok: true })
+      }
+      if (url.endsWith('/control')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ accepted: true }),
+        })
+      }
+      return Promise.reject(new Error('unexpected request'))
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -158,13 +166,30 @@ describe('scenario control page', () => {
           scenarioLabel: '냉각성능 저하',
           scenarioActive: true,
         }),
+        signal: expect.any(AbortSignal),
       })
     })
 
     expect(screen.getByText('시나리오 적용 완료')).toBeInTheDocument()
   })
 
+  it('shows disconnected state when health check fails', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('connection refused'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/scenario-control']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getByText('시뮬레이터 연결 안 됨')).toBeInTheDocument())
+  })
+
   it('updates slider defaults when fault scenario and gear change', () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+
     render(
       <MemoryRouter initialEntries={['/scenario-control']}>
         <App />

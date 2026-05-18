@@ -10,7 +10,7 @@
 .scenario-header {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   margin-bottom: 18px;
   padding-bottom: 14px;
   border-bottom: 1px solid #e7edf6;
@@ -41,6 +41,27 @@
   font-weight: 900;
   letter-spacing: -0.04em;
   color: #111827;
+}
+
+.connection-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #dfe7f1;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.connection-badge__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #1d66ff;
+  box-shadow: 0 0 0 4px rgba(29, 102, 255, 0.12);
 }
 
 .scenario-form {

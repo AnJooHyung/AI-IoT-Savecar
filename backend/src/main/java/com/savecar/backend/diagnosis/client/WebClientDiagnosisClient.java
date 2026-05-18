@@ -1,12 +1,14 @@
 package com.savecar.backend.diagnosis.client;
 
+import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
-import com.savecar.backend.simulator.dto.EcuWindow;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
+@ConditionalOnProperty(name = "savecar.diagnosis.mode", havingValue = "remote")
 public class WebClientDiagnosisClient implements DiagnosisClient {
 
     private final WebClient diagnosisWebClient;
@@ -16,7 +18,7 @@ public class WebClientDiagnosisClient implements DiagnosisClient {
     }
 
     @Override
-    public DiagnosisResult requestDiagnosis(EcuWindow window) {
+    public DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
         throw new UnsupportedOperationException("AI diagnosis client skeleton is not implemented yet.");
     }
 }

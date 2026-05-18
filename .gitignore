@@ -47,6 +47,7 @@ coverage/
 frontend/dist/
 frontend/scenario-control/node_modules/
 frontend/scenario-control/dist/
+frontend/dashboard/save-car-front/
 
 # IDE
 .idea/
