@@ -11,6 +11,9 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 @Component
+/**
+ * backend 내부 diagnosis 결과를 dashboard 전용 payload로 바꾸는 매퍼다.
+ */
 public class DashboardDiagnosisMapper {
 
     public DashboardDiagnosisMessage toDashboardDiagnosisMessage(

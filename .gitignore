@@ -28,13 +28,13 @@ dist/
 build/
 .coverage
 htmlcov/
-simulator/tests/__pycache__/
 
 # Java / Spring Boot
 .gradle/
 build/
 out/
 *.class
+backend/gradle-user-home/
 
 # Node / React
 node_modules/
@@ -45,9 +45,10 @@ node_modules/
 .next/
 coverage/
 frontend/dist/
+frontend/dashboard/dist/
+frontend/dashboard/node_modules/
 frontend/scenario-control/node_modules/
-frontend/scenario-control/dist/
-frontend/dashboard/save-car-front/
+*.tsbuildinfo
 
 # IDE
 .idea/
@@ -57,6 +58,3 @@ frontend/dashboard/save-car-front/
 # Misc
 tmp/
 temp/
-
-# Local docs / generated collaboration files
-docs/

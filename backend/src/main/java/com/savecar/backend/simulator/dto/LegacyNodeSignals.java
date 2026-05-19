@@ -1,5 +1,8 @@
 package com.savecar.backend.simulator.dto;
 
+/**
+ * legacy Track B payload의 주행 노드 정보 영역이다.
+ */
 import jakarta.validation.constraints.NotNull;
 
 public record LegacyNodeSignals(

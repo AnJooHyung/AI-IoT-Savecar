@@ -4,6 +4,9 @@ import com.savecar.backend.common.VehicleStatus;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * backend 내부의 표준 진단 결과 모델이다.
+ */
 public record DiagnosisResult(
         String vehicleId,
         Instant timestamp,

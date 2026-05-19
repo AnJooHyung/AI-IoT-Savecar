@@ -10,6 +10,9 @@ import jakarta.persistence.Id;
 import java.time.Instant;
 
 @Entity
+/**
+ * 향후 Track B 진단 이력을 저장하기 위한 JPA 엔티티다.
+ */
 public class DiagnosisHistory {
 
     @Id

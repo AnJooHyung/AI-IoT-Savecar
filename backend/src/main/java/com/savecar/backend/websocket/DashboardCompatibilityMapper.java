@@ -10,6 +10,9 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 @Component
+/**
+ * backend 내부 객체를 호환성 목적의 dashboard message로 바꾸는 매퍼다.
+ */
 public class DashboardCompatibilityMapper {
 
     public DashboardCompatibilityMessage toCompatibilityMessage(

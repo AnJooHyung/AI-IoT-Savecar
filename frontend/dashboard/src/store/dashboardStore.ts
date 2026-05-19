@@ -14,7 +14,6 @@ type DashboardStore = {
   currentQuestionIndex: number;
   checklistAnswers: Record<string, ChecklistAnswer>;
   updateTelemetry: (telemetry: Partial<LightTelemetry>) => void;
-  syncStatus: (status: VehicleStatus, diagnosis: DiagnosisPayload | null) => void;
   receiveDiagnosis: (diagnosis: DiagnosisPayload) => void;
   startSelfCheck: () => void;
   answerQuestion: (questionId: string, answer: ChecklistAnswer) => void;
@@ -89,14 +88,6 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         ...state.telemetry,
         ...telemetry,
       },
-    })),
-  syncStatus: (status, diagnosis) =>
-    set((state) => ({
-      vehicleStatus: status,
-      diagnosis,
-      screen: status === "WATCH" && diagnosis ? (state.screen === "RESULT_GUIDE" ? "RESULT_GUIDE" : "WATCH_ALERT") : "MAIN_DASHBOARD",
-      currentQuestionIndex: status === "WATCH" && diagnosis ? state.currentQuestionIndex : 0,
-      checklistAnswers: status === "WATCH" && diagnosis ? state.checklistAnswers : {},
     })),
   receiveDiagnosis: (diagnosis) =>
     set({

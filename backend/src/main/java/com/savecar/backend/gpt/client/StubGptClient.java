@@ -8,6 +8,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnExpression("'${savecar.gpt.mode:stub}' != 'remote'")
+/**
+ * 실제 GPT가 없어도 WATCH 후속 가이드를 구조화된 형태로 제공하는 stub 구현이다.
+ */
 public class StubGptClient implements GptClient {
 
     @Override
