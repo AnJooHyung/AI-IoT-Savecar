@@ -186,6 +186,45 @@ describe('scenario control page', () => {
     await waitFor(() => expect(screen.getByText('시뮬레이터 연결 안 됨')).toBeInTheDocument())
   })
 
+  it('requests manual diagnosis through the backend endpoint', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        return Promise.resolve({ ok: true })
+      }
+      if (url.endsWith('/api/dashboard/diagnosis/request')) {
+        return Promise.resolve({ ok: true })
+      }
+      return Promise.reject(new Error('unexpected request'))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/scenario-control']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '진단 시작' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('http://localhost:8080/api/dashboard/diagnosis/request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          vehicleId: 'DIESEL-001',
+          requestedBy: 'scenario-control',
+          reason: 'manual-check',
+        }),
+        signal: expect.any(AbortSignal),
+      })
+    })
+
+    expect(screen.getByText('진단 요청 완료')).toBeInTheDocument()
+  })
+
   it('updates slider defaults when fault scenario and gear change', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal('fetch', fetchMock)

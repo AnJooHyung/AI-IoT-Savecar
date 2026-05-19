@@ -1,5 +1,8 @@
 package com.savecar.backend.simulator.dto;
 
+/**
+ * simulator 내부 10초 샘플 버퍼 상태 조회 응답이다.
+ */
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 

@@ -28,6 +28,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
+/**
+ * Savecar 진단 흐름의 핵심 오케스트레이터다.
+ *
+ * <p>이 클래스는 세 가지 입력을 처리한다.
+ * Track B newer snapshot, Track B legacy 자동 진단 payload, 그리고 사용자의 수동 진단 요청이다.
+ * 각 입력을 diagnosis result로 바꾼 뒤 필요하면 GPT 가이드를 붙이고,
+ * 마지막에는 dashboard websocket topic으로 push한다.</p>
+ */
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultDiagnosisOrchestrationService.class);
@@ -59,6 +67,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     @Override
+    /**
+     * samples 기반 newer snapshot이 들어왔을 때의 자동 진단 경로다.
+     */
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
         DiagnosisResult diagnosisResult = requestDiagnosisWithFallback(request, aiDiagnosisRequest);
@@ -69,6 +80,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     @Override
+    /**
+     * 현재 local simulator가 보내는 legacy averaged Track B payload의 자동 진단 경로다.
+     */
     public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
         DiagnosisResult diagnosisResult = buildLegacyFallbackDiagnosis(request);
         Optional<WatchGuidance> watchGuidance = enrichWatchGuidanceSafely(
@@ -91,6 +105,12 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     @Override
+    /**
+     * 사용자가 "진단 시작" 버튼을 눌렀을 때의 수동 진단 경로다.
+     *
+     * <p>현재는 simulator의 전용 10초 buffer 반환 endpoint가 없어서,
+     * latest control과 driving state를 읽어 backend가 즉시 diagnosis 메시지를 구성한다.</p>
+     */
     public void handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
         var latestControl = simulatorClient.getLatestControl()
                 .orElseThrow(() -> new IllegalStateException("Simulator latest control is unavailable."));
@@ -139,6 +159,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         pushDashboardMessages(telemetry, diagnosisResult, watchGuidance);
     }
 
+    /**
+     * diagnosis client 호출이 실패하면 backend 내부 fallback diagnosis로 계속 흐름을 이어 간다.
+     */
     private DiagnosisResult requestDiagnosisWithFallback(
             SimulatorSnapshotRequest request,
             AiDiagnosisRequest aiDiagnosisRequest
@@ -156,6 +179,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         }
     }
 
+    /**
+     * WATCH일 때만 GPT enrichment를 시도하고, 실패해도 diagnosis push는 계속 진행한다.
+     */
     private Optional<WatchGuidance> enrichWatchGuidanceSafely(
             DiagnosisResult diagnosisResult,
             AiDiagnosisRequest aiDiagnosisRequest
@@ -173,6 +199,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         }
     }
 
+    /**
+     * newer snapshot에 대한 backend stub/fallback diagnosis를 만든다.
+     */
     private DiagnosisResult buildFallbackDiagnosis(SimulatorSnapshotRequest request) {
         boolean watch = request.scenarioActive() && !"NORMAL".equalsIgnoreCase(request.scenarioId());
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
@@ -189,6 +218,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    /**
+     * legacy Track B payload에 대한 backend stub/fallback diagnosis를 만든다.
+     */
     private DiagnosisResult buildLegacyFallbackDiagnosis(LegacyTrackBRequest request) {
         boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
 
@@ -222,6 +254,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    /**
+     * legacy payload를 GPT enrichment용 최소 AI request 형태로 감싼다.
+     */
     private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
         return new AiDiagnosisRequest(
                 request.vehicleId(),
@@ -235,6 +270,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    /**
+     * scenario id를 dashboard용 원인 후보 목록으로 바꾼다.
+     */
     private List<CauseCandidate> buildFallbackCauses(SimulatorSnapshotRequest request) {
         String code = request.scenarioId()
                 .toLowerCase(Locale.ROOT)
@@ -246,6 +284,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return List.of(new CauseCandidate(code, label, 0.78));
     }
 
+    /**
+     * stub diagnosis에서 dashboard에 보여 줄 핵심 근거 신호를 구성한다.
+     */
     private List<EvidenceItem> buildFallbackEvidence(ExhaustEcuSnapshot exhaustEcu) {
         return List.of(
                 new EvidenceItem("egrError", exhaustEcu.egrError(), 2.0, exhaustEcu.egrError() - 2.0),
@@ -264,6 +305,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    /**
+     * 최신 주행 샘플을 Track A 스타일의 websocket telemetry 메시지로 바꾼다.
+     */
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
         return new LightTelemetryMessage(
@@ -276,6 +320,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    /**
+     * telemetry, diagnosis, compatibility 메시지를 한 번에 dashboard로 push한다.
+     */
     private void pushDashboardMessages(
             LightTelemetryMessage telemetry,
             DiagnosisResult diagnosisResult,

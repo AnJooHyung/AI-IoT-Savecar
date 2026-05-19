@@ -158,3 +158,13 @@ cd ../frontend
 - AI Server는 `DiagnosisResult` 계산과 `NORMAL | WATCH` 반환만 검증한다.
 - simulator/console 팀은 조작 입력과 ECU 값 생성 흐름을 검증한다.
 - dashboard 팀은 실시간 상태 표시와 수동 진단 트리거 UI를 검증한다.
+
+## Local Integration Notes
+
+- Simulator auto snapshot push target: `POST http://localhost:8080/api/diagnosis/track-b/auto`
+- Compatibility endpoint still available: `POST http://localhost:8080/sensor/data`
+- Scenario control apply action: `POST http://localhost:8000/control`
+- Manual diagnosis request: `POST http://localhost:8080/api/dashboard/diagnosis/request`
+- Dashboard websocket URL: `ws://localhost:8080/ws`
+- Dashboard topics: `/topic/telemetry/light`, `/topic/diagnosis`
+- Current local development default: backend stub diagnosis + stub GPT

@@ -1,5 +1,8 @@
 package com.savecar.backend.websocket;
 
+/**
+ * backend 호환용 diagnosis 결과 메시지다.
+ */
 import com.savecar.backend.common.VehicleStatus;
 import java.time.Instant;
 import java.util.List;

@@ -9,6 +9,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
 @ConditionalOnProperty(name = "savecar.gpt.mode", havingValue = "remote")
+/**
+ * 실제 외부 GPT API를 호출할 remote client skeleton이다.
+ */
 public class WebClientGptClient implements GptClient {
 
     private final WebClient gptWebClient;

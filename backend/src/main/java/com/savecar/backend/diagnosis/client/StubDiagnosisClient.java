@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnProperty(name = "savecar.diagnosis.mode", havingValue = "stub", matchIfMissing = true)
+/**
+ * 실제 AI server 없이도 local 연동을 검증할 수 있게 만드는 stub 진단 구현이다.
+ */
 public class StubDiagnosisClient implements DiagnosisClient {
 
     @Override

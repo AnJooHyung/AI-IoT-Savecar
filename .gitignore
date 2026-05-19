@@ -34,6 +34,7 @@ htmlcov/
 build/
 out/
 *.class
+backend/gradle-user-home/
 
 # Node / React
 node_modules/
@@ -44,6 +45,10 @@ node_modules/
 .next/
 coverage/
 frontend/dist/
+frontend/dashboard/dist/
+frontend/dashboard/node_modules/
+frontend/scenario-control/node_modules/
+*.tsbuildinfo
 
 # IDE
 .idea/

@@ -1,5 +1,8 @@
 package com.savecar.backend.simulator.dto;
 
+/**
+ * simulator가 원형 샘플 배열 그대로 보낼 때 사용하는 최신 snapshot 형식이다.
+ */
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;

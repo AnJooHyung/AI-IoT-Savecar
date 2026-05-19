@@ -1,5 +1,8 @@
 package com.savecar.backend.websocket;
 
+/**
+ * dashboard 화면이 바로 사용할 최종 진단 view-model이다.
+ */
 import com.savecar.backend.common.VehicleStatus;
 import java.util.List;
 

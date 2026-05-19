@@ -1,5 +1,4 @@
 import { Client } from "@stomp/stompjs";
-import SockJS from "sockjs-client";
 import { createMockTelemetryStream } from "../data/mockTelemetry";
 import { mockDiagnosis } from "../data/mockDiagnosis";
 import type { DiagnosisPayload } from "../types/diagnosis";
@@ -11,6 +10,25 @@ type ClientCallbacks = {
 };
 
 let triggerMockDiagnosisInternal: (() => void) | null = null;
+
+const toBrokerUrl = (rawEndpoint: string) => {
+  if (rawEndpoint.startsWith("ws://") || rawEndpoint.startsWith("wss://")) {
+    return rawEndpoint;
+  }
+
+  if (rawEndpoint.startsWith("http://")) {
+    return `ws://${rawEndpoint.slice("http://".length)}`;
+  }
+
+  if (rawEndpoint.startsWith("https://")) {
+    return `wss://${rawEndpoint.slice("https://".length)}`;
+  }
+
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const host = window.location.host;
+  const path = rawEndpoint.startsWith("/") ? rawEndpoint : `/${rawEndpoint}`;
+  return `${protocol}//${host}${path}`;
+};
 
 export const triggerMockDiagnosis = () => {
   triggerMockDiagnosisInternal?.();
@@ -37,13 +55,12 @@ export const initializeWebsocketClient = ({
     };
   }
 
-  const rawEndpoint = import.meta.env.VITE_WS_URL || "/ws";
-  const endpoint = rawEndpoint.replace(/^ws/i, "http");
+  const endpoint = toBrokerUrl(import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws");
   let client: Client | null = null;
 
   try {
     client = new Client({
-      webSocketFactory: () => new SockJS(endpoint),
+      brokerURL: endpoint,
       reconnectDelay: 4000,
     });
 

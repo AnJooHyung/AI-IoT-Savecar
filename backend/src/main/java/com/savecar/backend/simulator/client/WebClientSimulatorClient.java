@@ -12,6 +12,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
+/**
+ * simulator의 상태 조회 endpoint를 직접 호출하는 WebClient 구현이다.
+ */
 public class WebClientSimulatorClient implements SimulatorClient {
 
     private final WebClient simulatorWebClient;
@@ -32,6 +35,9 @@ public class WebClientSimulatorClient implements SimulatorClient {
     }
 
     @Override
+    /**
+     * simulator가 마지막으로 적용한 제어 상태를 읽어 온다.
+     */
     public Optional<SimulatorLatestControl> getLatestControl() {
         return simulatorWebClient.get()
                 .uri(controlLatestPath)
@@ -41,6 +47,9 @@ public class WebClientSimulatorClient implements SimulatorClient {
     }
 
     @Override
+    /**
+     * 수동 진단 시 현재 속도, rpm, gear를 확인하기 위해 주행 상태를 읽어 온다.
+     */
     public Optional<SimulatorDrivingState> getDrivingState() {
         return simulatorWebClient.get()
                 .uri(drivingStatePath)
@@ -50,6 +59,9 @@ public class WebClientSimulatorClient implements SimulatorClient {
     }
 
     @Override
+    /**
+     * 자동 진단이 어느 정도 쌓였는지 확인할 때 버퍼 상태를 읽어 온다.
+     */
     public Optional<SimulatorBufferStatus> getBufferStatus() {
         return simulatorWebClient.get()
                 .uri(bufferStatusPath)
@@ -59,11 +71,17 @@ public class WebClientSimulatorClient implements SimulatorClient {
     }
 
     @Override
+    /**
+     * 현재 local 구조에서는 scenario-control이 simulator를 직접 호출하므로 relay는 비활성 상태다.
+     */
     public void relayConsoleCommand(ConsoleRelayRequest request) {
         throw new UnsupportedOperationException("Simulator console relay client skeleton is not implemented yet.");
     }
 
     @Override
+    /**
+     * 현재 simulator에는 manual diagnosis 전용 endpoint가 없어 no-op으로 남겨 둔다.
+     */
     public void requestManualDiagnosis(ManualDiagnosisRequest request) {
         // Current simulator does not expose a dedicated manual diagnosis request endpoint.
     }

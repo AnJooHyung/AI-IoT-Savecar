@@ -1,5 +1,8 @@
 package com.savecar.backend.simulator.dto;
 
+/**
+ * 현재 simulator가 자동 진단 전송 시 사용하는 legacy Track B payload의 ECU 영역이다.
+ */
 import jakarta.validation.constraints.NotNull;
 
 public record LegacyEcuSignals(

@@ -9,6 +9,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 @Component
 @ConditionalOnProperty(name = "savecar.diagnosis.mode", havingValue = "remote")
+/**
+ * 실제 AI server 연동 시 사용될 remote diagnosis client skeleton이다.
+ */
 public class WebClientDiagnosisClient implements DiagnosisClient {
 
     private final WebClient diagnosisWebClient;

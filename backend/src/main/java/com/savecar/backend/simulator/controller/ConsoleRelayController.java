@@ -1,5 +1,10 @@
 package com.savecar.backend.simulator.controller;
 
+/**
+ * 예비용 console relay endpoint다.
+ * 현재 local 개발에서는 scenario-control이 simulator를 직접 호출하지만,
+ * 장기적으로 backend를 중간 허브로 둘 수 있게 skeleton을 유지한다.
+ */
 import com.savecar.backend.common.ApiPaths;
 import com.savecar.backend.simulator.dto.ConsoleRelayRequest;
 import com.savecar.backend.simulator.service.ConsoleRelayService;

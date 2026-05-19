@@ -26,6 +26,7 @@ type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
 const SIMULATOR_BASE_URL = 'http://localhost:8000'
+const BACKEND_BASE_URL = 'http://localhost:8080'
 const REQUEST_TIMEOUT_MS = 5000
 
 function SectionTitle({
@@ -353,16 +354,60 @@ export function ScenarioControlPage() {
     }
   }
 
+  async function sendManualDiagnosis() {
+    setIsSubmitting(true)
+    setSubmitState({ type: 'idle', message: '' })
+
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+
+    try {
+      const response = await fetch(`${BACKEND_BASE_URL}/api/dashboard/diagnosis/request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          vehicleId: payload.vehicleId,
+          requestedBy: 'scenario-control',
+          reason: 'manual-check',
+        }),
+        signal: controller.signal,
+      })
+
+      if (!response.ok) {
+        setSubmitState({
+          type: 'error',
+          message: `진단 요청 거부 (${response.status})`,
+        })
+        return
+      }
+
+      setSubmitState({
+        type: 'success',
+        message: '진단 요청 완료',
+      })
+    } catch (error) {
+      setSubmitState({
+        type: 'error',
+        message:
+          error instanceof DOMException && error.name === 'AbortError'
+            ? 'Backend 응답 시간 초과'
+            : 'Backend 미연결 또는 응답 없음',
+      })
+    } finally {
+      window.clearTimeout(timeoutId)
+      setIsSubmitting(false)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await sendControl('시나리오 적용 완료')
   }
 
-  function handleDiagnosisStart() {
-    setSubmitState({
-      type: 'success',
-      message: '진단 시작은 대시보드에서 요청합니다.',
-    })
+  async function handleDiagnosisStart() {
+    await sendManualDiagnosis()
   }
 
   const connectionLabel =

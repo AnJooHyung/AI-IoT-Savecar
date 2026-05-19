@@ -1,5 +1,8 @@
 package com.savecar.backend.simulator.dto;
 
+/**
+ * simulator가 마지막으로 적용한 제어 명령 상태 조회 응답이다.
+ */
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;

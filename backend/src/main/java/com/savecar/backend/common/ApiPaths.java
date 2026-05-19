@@ -1,5 +1,11 @@
 package com.savecar.backend.common;
 
+/**
+ * backend가 외부와 통신할 때 사용하는 HTTP 경로 상수 모음이다.
+ *
+ * <p>controller와 테스트가 같은 문자열을 공유하도록 묶어 두며,
+ * Track A, 자동 진단, 수동 진단, console relay 경로를 한곳에서 관리한다.</p>
+ */
 public final class ApiPaths {
 
     public static final String TELEMETRY_BASE = "/api/telemetry";
