@@ -110,6 +110,8 @@ class SimulatorService:
             return self._build_sample_locked(control, offset_sec)
 
     def sampling_tick(self) -> None:
+        # AUTO_DETECT 모드의 실질적인 시작점이다.
+        # 1초 샘플을 누적하고 10개가 쌓이면 legacy Track B payload를 backend로 자동 전송한다.
         with self._lock:
             control = self.latest_control
             if control.gear == "P":
@@ -239,6 +241,8 @@ class SimulatorService:
         return sensor
 
     def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
+        # 현재 local 통합에서는 10초 원형 샘플 배열이 아니라 averaged legacy payload를 보낸다.
+        # backend가 이 형식을 primary automatic diagnosis contract로 수용한다.
         samples = list(self.sample_buffer)
         latest_sensors = samples[-1]["sensors"]
         window_start = samples[0]["timestamp"]
@@ -279,7 +283,7 @@ class SimulatorService:
 
     def _send_snapshot_payload(self, payload: dict[str, Any]) -> None:
         logger.info(
-            "[SIM] sending 10 samples window to backend scenarioId=%s sampleCount=%s url=%s",
+            "[SIM] sending automatic Track B window to backend scenarioId=%s sampleCount=%s url=%s",
             payload["scenarioTag"],
             self.snapshot_window_sec,
             self.backend_sensor_data_url,

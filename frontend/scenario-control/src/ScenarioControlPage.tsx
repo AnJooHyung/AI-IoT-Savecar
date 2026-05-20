@@ -25,8 +25,8 @@ type SubmitState =
 type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
-const SIMULATOR_BASE_URL = 'http://localhost:8000'
-const BACKEND_BASE_URL = 'http://localhost:8080'
+const SIMULATOR_BASE_URL = 'http://100.86.18.56:8000'
+const BACKEND_BASE_URL = 'http://100.86.18.56:8080'
 const REQUEST_TIMEOUT_MS = 5000
 
 function SectionTitle({
@@ -362,16 +362,8 @@ export function ScenarioControlPage() {
     const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 
     try {
-      const response = await fetch(`${BACKEND_BASE_URL}/api/dashboard/diagnosis/request`, {
+      const response = await fetch(`${BACKEND_BASE_URL}/api/diagnoses/manual`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          vehicleId: payload.vehicleId,
-          requestedBy: 'scenario-control',
-          reason: 'manual-check',
-        }),
         signal: controller.signal,
       })
 
@@ -383,9 +375,11 @@ export function ScenarioControlPage() {
         return
       }
 
+      const data = (await response.json()) as { jobId?: string }
+
       setSubmitState({
         type: 'success',
-        message: '진단 요청 완료',
+        message: data.jobId ? `진단 요청 완료 (${data.jobId})` : '진단 요청 완료',
       })
     } catch (error) {
       setSubmitState({

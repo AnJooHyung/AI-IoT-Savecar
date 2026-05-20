@@ -6,6 +6,9 @@ export type EvidenceItem = {
   reason: string;
 };
 
+export type DiagnosisStatus = "NORMAL" | "WATCH";
+export type DiagnosisTriggerType = "AUTO" | "MANUAL";
+
 export type CauseCandidate = {
   id: string;
   name: string;
@@ -29,8 +32,10 @@ export type SolutionGuide = {
   evidenceTags: string[];
 };
 
-export type DiagnosisPayload = {
-  status: "NORMAL" | "WATCH";
+type DiagnosisContent = {
+  status: DiagnosisStatus;
+  triggerType: DiagnosisTriggerType;
+  jobId?: string;
   title: string;
   anomalyProbability: number;
   message: string;
@@ -38,4 +43,28 @@ export type DiagnosisPayload = {
   causes: CauseCandidate[];
   checklist: ChecklistQuestion[];
   solution: SolutionGuide;
+};
+
+export type DiagnosisPayload = DiagnosisContent & {
+  diagnosisId: string;
+  detectedAt: string;
+  reviewed: boolean;
+};
+
+export type DiagnosisRecordSummary = DiagnosisContent & {
+  diagnosisId: string;
+  detectedAt: string;
+  reviewed: boolean;
+  status: DiagnosisStatus;
+};
+
+export type DiagnosisRecordDetail = DiagnosisPayload;
+
+export type PendingDiagnosisCount = {
+  count: number;
+};
+
+export type ManualDiagnosisJob = {
+  jobId: string;
+  status: "STARTED";
 };

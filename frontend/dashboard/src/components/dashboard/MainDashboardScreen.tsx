@@ -1,15 +1,21 @@
 import { FileClock, SearchCheck } from "lucide-react";
-import type { DiagnosisPayload } from "../../types/diagnosis";
+import type { DiagnosisRecordSummary } from "../../types/diagnosis";
 import type { LightTelemetry, VehicleStatus } from "../../types/telemetry";
 import { ActionButton } from "../common/ActionButton";
 import { DrivingCluster } from "../cluster/DrivingCluster";
 import { GlassPanel } from "../layout/GlassPanel";
 
+type ManualDiagnosisViewState = {
+  status: "idle" | "starting" | "collecting" | "completed";
+};
+
 type MainDashboardScreenProps = {
   telemetry: LightTelemetry;
   vehicleStatus: VehicleStatus;
-  diagnosis: DiagnosisPayload | null;
-  onCheckStatus: () => void;
+  diagnosis: DiagnosisRecordSummary | null;
+  pendingCount: number;
+  manualDiagnosis: ManualDiagnosisViewState;
+  onRequestDiagnosis: () => void;
   onOpenHistory: () => void;
 };
 
@@ -17,45 +23,96 @@ export const MainDashboardScreen = ({
   telemetry,
   vehicleStatus,
   diagnosis,
-  onCheckStatus,
+  pendingCount,
+  manualDiagnosis,
+  onRequestDiagnosis,
   onOpenHistory,
-}: MainDashboardScreenProps) => (
-  <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-    <DrivingCluster telemetry={telemetry} status={vehicleStatus} />
-    <GlassPanel className="flex h-full flex-col justify-between">
-      <div className="space-y-5">
-        <div>
-          <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">Vehicle Overview</p>
-          <h2 className="mt-3 font-display text-3xl text-zinc-50">차량 상태 정상</h2>
+}: MainDashboardScreenProps) => {
+  const hasPending = pendingCount > 0;
+  const manualDiagnosisActive =
+    manualDiagnosis.status === "starting" || manualDiagnosis.status === "collecting";
+
+  return (
+    <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
+      <DrivingCluster telemetry={telemetry} status={vehicleStatus} />
+      <GlassPanel className="flex h-full flex-col justify-between">
+        <div className="space-y-5">
+          {manualDiagnosisActive ? (
+            <>
+              <div>
+                <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">Manual Diagnosis</p>
+                <h2 className="mt-3 font-display text-3xl text-zinc-50">수동 진단 요청 진행 중</h2>
+              </div>
+              <p className="text-sm leading-7 text-zinc-300">
+                최근 ECU 데이터를 수집해 AI 진단 모델을 실행하고 있습니다. 결과가 준비되면 현재 화면에서 바로 안내됩니다.
+              </p>
+              <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.06] p-5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100/10">
+                    <FileClock size={18} className="text-amber-100" />
+                  </div>
+                  <div>
+                    <p className="text-sm text-zinc-100">
+                      {manualDiagnosis.status === "starting"
+                        ? "진단 요청을 전송하고 있습니다."
+                        : "수동 진단 결과를 기다리는 중입니다."}
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      예상 소요 시간은 약 10초입니다. 진행 중에는 중복 요청할 수 없습니다.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">Vehicle Overview</p>
+                <h2 className="mt-3 font-display text-3xl text-zinc-50">
+                  {hasPending ? "차량 상태 관찰 필요" : "차량 상태 정상"}
+                </h2>
+              </div>
+              <p className="text-sm leading-7 text-zinc-300">
+                {hasPending
+                  ? "최근 진단 내역 중 아직 확인하지 않은 WATCH 알림이 남아 있습니다."
+                  : "최근 주행 데이터에서 특이 패턴이 감지되지 않았습니다."}
+              </p>
+              <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/6">
+                    <FileClock size={18} className="text-amber-100" />
+                  </div>
+                  <div>
+                    <p className="text-sm text-zinc-100">
+                      {hasPending ? `미점검 내역 ${pendingCount}건` : "미점검 내역 없음"}
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {hasPending && diagnosis
+                        ? `${diagnosis.title} 관련 후속 확인이 필요합니다.`
+                        : "모든 WATCH 진단 내역을 확인했습니다."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </div>
-        <p className="text-sm leading-7 text-zinc-300">
-          {diagnosis
-            ? "최근 주행 데이터에서 특이 패턴은 완만하지만, 이전 진단 내역이 유지되어 관찰 상태를 계속 반영합니다."
-            : "최근 주행 데이터에서 특이 패턴이 감지되지 않았습니다."}
-        </p>
-        <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/6">
-              <FileClock size={18} className="text-amber-100" />
-            </div>
-            <div>
-              <p className="text-sm text-zinc-100">미점검 내역 1건</p>
-              <p className="mt-1 text-xs text-zinc-500">냉각계통 이상 가능성 관련 후속 확인 대기</p>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-3">
+          <ActionButton
+            variant="secondary"
+            disabled={manualDiagnosisActive}
+            onClick={onRequestDiagnosis}
+          >
+            <span className="inline-flex items-center gap-2">
+              <SearchCheck size={16} />
+              진단 요청
+            </span>
+          </ActionButton>
+          <ActionButton variant="ghost" onClick={onOpenHistory}>
+            전체 내역
+          </ActionButton>
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <ActionButton variant="secondary" onClick={onCheckStatus}>
-          <span className="inline-flex items-center gap-2">
-            <SearchCheck size={16} />
-            상태 점검
-          </span>
-        </ActionButton>
-        <ActionButton variant="ghost" onClick={onOpenHistory}>
-          전체 내역
-        </ActionButton>
-      </div>
-    </GlassPanel>
-  </div>
-);
+      </GlassPanel>
+    </div>
+  );
+};

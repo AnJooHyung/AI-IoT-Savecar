@@ -1,7 +1,16 @@
 import { AnimatePresence, motion, type Transition } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
-import { initializeWebsocketClient, triggerMockDiagnosis } from "./api/websocketClient";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  fetchDiagnosisDetail,
+  fetchDiagnosisHistory,
+  fetchPendingDiagnosisCount,
+  markDiagnosisReviewed,
+  startManualDiagnosis,
+  syncDiagnosisRecord,
+} from "./api/diagnosisClient";
+import { initializeWebsocketClient } from "./api/websocketClient";
 import { CheckCompleteScreen } from "./components/dashboard/CheckCompleteScreen";
+import { DiagnosisHistoryScreen } from "./components/dashboard/DiagnosisHistoryScreen";
 import { MainDashboardScreen } from "./components/dashboard/MainDashboardScreen";
 import { ResultGuideScreen } from "./components/dashboard/ResultGuideScreen";
 import { SelfCheckScreen } from "./components/dashboard/SelfCheckScreen";
@@ -28,24 +37,213 @@ function App() {
     vehicleStatus,
     screen,
     telemetry,
-    diagnosis,
+    activeDiagnosis,
+    diagnosisHistory,
+    selectedHistoryDiagnosisId,
+    selectedHistoryDiagnosis,
+    pendingCount,
     currentQuestionIndex,
+    historyLoading,
+    manualDiagnosis,
     updateTelemetry,
     receiveDiagnosis,
+    setDiagnosisHistory,
+    setSelectedHistoryDiagnosis,
+    setSelectedHistoryDiagnosisId,
+    setPendingCount,
+    setHistoryLoading,
+    startManualDiagnosisRequest,
+    markManualDiagnosisCollecting,
+    completeManualDiagnosis,
+    clearManualDiagnosis,
+    openHistory,
+    closeHistory,
     startSelfCheck,
     answerQuestion,
     showResult,
     dismissWatch,
+    resetToMain,
+    markDiagnosisReviewedLocally,
   } = useDashboardStore();
+  const manualDiagnosisRef = useRef(manualDiagnosis);
 
   useEffect(() => {
-    const cleanup = initializeWebsocketClient({
-      onTelemetry: updateTelemetry,
-      onDiagnosis: receiveDiagnosis,
+    manualDiagnosisRef.current = manualDiagnosis;
+  }, [manualDiagnosis]);
+
+  const refreshPendingCount = async () => {
+    const pending = await fetchPendingDiagnosisCount();
+    setPendingCount(pending.count);
+  };
+
+  const reviewDiagnosisIfNeeded = async (diagnosisId: string, reviewed: boolean) => {
+    if (reviewed) {
+      return;
+    }
+
+    const nextDiagnosis = await markDiagnosisReviewed(diagnosisId);
+    syncDiagnosisRecord(nextDiagnosis);
+    markDiagnosisReviewedLocally(diagnosisId);
+    await refreshPendingCount();
+  };
+
+  const handleRequestManualDiagnosis = async () => {
+    if (manualDiagnosis.status === "starting" || manualDiagnosis.status === "collecting") {
+      return;
+    }
+
+    startManualDiagnosisRequest();
+
+    try {
+      const job = await startManualDiagnosis();
+      markManualDiagnosisCollecting(job.jobId);
+
+      const currentState = useDashboardStore.getState();
+      const preloadedDiagnosis =
+        currentState.activeDiagnosis?.jobId === job.jobId
+          ? currentState.activeDiagnosis
+          : currentState.diagnosisHistory.find((item) => item.jobId === job.jobId) ?? null;
+
+      if (preloadedDiagnosis) {
+        completeManualDiagnosis();
+        if (preloadedDiagnosis.status === "NORMAL") {
+          setNotice("?섎룞 吏꾨떒 寃곌낵 李⑤웾 ?곹깭???뺤긽?낅땲??");
+        }
+        window.setTimeout(() => clearManualDiagnosis(), 0);
+      }
+    } catch {
+      clearManualDiagnosis();
+      setNotice("수동 진단 요청을 시작하지 못했습니다.");
+    }
+  };
+
+  const openDiagnosisHistory = async () => {
+    openHistory();
+    setHistoryLoading(true);
+
+    try {
+      const history = await fetchDiagnosisHistory();
+      setDiagnosisHistory(history);
+
+      if (history.length === 0) {
+        setSelectedHistoryDiagnosisId(null);
+        setSelectedHistoryDiagnosis(null);
+        return;
+      }
+
+      const nextSelectedId =
+        history.find((item) => item.diagnosisId === selectedHistoryDiagnosisId)?.diagnosisId ??
+        history[0].diagnosisId;
+      setSelectedHistoryDiagnosisId(nextSelectedId);
+
+      const detail = await fetchDiagnosisDetail(nextSelectedId);
+      setSelectedHistoryDiagnosis(detail);
+      await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
+    } catch {
+      setNotice("진단 내역을 불러오지 못했습니다.");
+      setSelectedHistoryDiagnosis(null);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const openHistoryDiagnosisDetail = async (diagnosisId: string) => {
+    setSelectedHistoryDiagnosisId(diagnosisId);
+
+    try {
+      const detail = await fetchDiagnosisDetail(diagnosisId);
+      setSelectedHistoryDiagnosis(detail);
+      await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
+    } catch {
+      setNotice("진단 상세 정보를 불러오지 못했습니다.");
+    }
+  };
+
+  const handleShowResult = async () => {
+    showResult();
+
+    if (!activeDiagnosis) {
+      return;
+    }
+
+    try {
+      await reviewDiagnosisIfNeeded(activeDiagnosis.diagnosisId, activeDiagnosis.reviewed);
+    } catch {
+      setNotice("진단 확인 상태를 갱신하지 못했습니다.");
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    refreshPendingCount().catch(() => {
+      if (active) {
+        setNotice("미점검 진단 건수를 불러오지 못했습니다.");
+      }
     });
 
-    return cleanup;
-  }, [receiveDiagnosis, updateTelemetry]);
+    const cleanup = initializeWebsocketClient({
+      onTelemetry: updateTelemetry,
+      onDiagnosis: async (diagnosis) => {
+        const currentManualDiagnosis = manualDiagnosisRef.current;
+        const isManualResult = diagnosis.triggerType === "MANUAL";
+        const matchesCurrentManualJob =
+          isManualResult &&
+          currentManualDiagnosis.status === "collecting" &&
+          diagnosis.jobId === currentManualDiagnosis.jobId;
+
+        if (currentManualDiagnosis.suppressAutoResults && diagnosis.triggerType === "AUTO") {
+          return;
+        }
+
+        syncDiagnosisRecord(diagnosis);
+        receiveDiagnosis(diagnosis);
+
+        if (matchesCurrentManualJob) {
+          completeManualDiagnosis();
+        }
+
+        try {
+          if (active) {
+            await refreshPendingCount();
+          }
+        } catch {
+          if (active) {
+            setNotice("진단 상태를 동기화하지 못했습니다.");
+          }
+        }
+
+        if (!active) {
+          return;
+        }
+
+        if (matchesCurrentManualJob) {
+          if (diagnosis.status === "NORMAL") {
+            setNotice("수동 진단 결과 차량 상태는 정상입니다.");
+          }
+          window.setTimeout(() => clearManualDiagnosis(), 0);
+        }
+      },
+    });
+
+    return () => {
+      active = false;
+      cleanup();
+    };
+  }, [clearManualDiagnosis, completeManualDiagnosis, receiveDiagnosis, updateTelemetry]);
+
+  useEffect(() => {
+    if (manualDiagnosis.status !== "collecting") {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      clearManualDiagnosis();
+      setNotice("수동 진단 결과 수신이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.");
+    }, 16000);
+
+    return () => window.clearTimeout(timer);
+  }, [clearManualDiagnosis, manualDiagnosis.status]);
 
   useEffect(() => {
     if (!notice) {
@@ -57,63 +255,115 @@ function App() {
   }, [notice]);
 
   const content = useMemo(() => {
-    if (!diagnosis && screen !== "MAIN_DASHBOARD") {
+    if (!activeDiagnosis && screen !== "MAIN_DASHBOARD" && screen !== "DIAGNOSIS_HISTORY") {
       return null;
     }
 
     switch (screen) {
+      case "DIAGNOSIS_HISTORY":
+        return (
+          <DiagnosisHistoryScreen
+            history={diagnosisHistory}
+            selectedDiagnosisId={selectedHistoryDiagnosisId}
+            selectedDiagnosis={selectedHistoryDiagnosis}
+            loading={historyLoading}
+            onBack={closeHistory}
+            onSelectDiagnosis={openHistoryDiagnosisDetail}
+            onReserve={() => setNotice("정비 예약 기능은 준비 중입니다.")}
+          />
+        );
       case "WATCH_ALERT":
-        return diagnosis ? (
+        return activeDiagnosis ? (
           <WatchAlertScreen
             telemetry={telemetry}
-            diagnosis={diagnosis}
+            diagnosis={activeDiagnosis}
             onDismiss={dismissWatch}
             onProceed={startSelfCheck}
           />
         ) : null;
       case "AI_SELF_CHECK":
-        return diagnosis ? (
+        return activeDiagnosis ? (
           <SelfCheckScreen
-            diagnosis={diagnosis}
+            diagnosis={activeDiagnosis}
             currentQuestionIndex={currentQuestionIndex}
             onAnswer={answerQuestion}
           />
         ) : null;
       case "CHECK_COMPLETE":
-        return diagnosis ? <CheckCompleteScreen diagnosis={diagnosis} onShowResult={showResult} /> : null;
+        return activeDiagnosis ? (
+          <CheckCompleteScreen diagnosis={activeDiagnosis} onShowResult={handleShowResult} />
+        ) : null;
       case "RESULT_GUIDE":
-        return diagnosis ? (
+        return activeDiagnosis ? (
           <ResultGuideScreen
-            diagnosis={diagnosis}
-            onSave={() => setNotice("진단 저장 기능은 준비 중입니다.")}
-            onReserve={() => setNotice("정비 예약 기능은 준비 중입니다.")}
+            diagnosis={activeDiagnosis}
+            primaryActionLabel="대시보드로"
+            onPrimaryAction={resetToMain}
+            secondaryActionLabel="정비 예약"
+            onSecondaryAction={() => setNotice("정비 예약 기능은 준비 중입니다.")}
           />
         ) : null;
       case "MAIN_DASHBOARD":
-      default:
+      default: {
+        const latestPendingDiagnosis =
+          diagnosisHistory.find((item) => !item.reviewed) ??
+          (activeDiagnosis && !activeDiagnosis.reviewed
+            ? {
+                diagnosisId: activeDiagnosis.diagnosisId,
+                detectedAt: activeDiagnosis.detectedAt,
+                reviewed: activeDiagnosis.reviewed,
+                status: activeDiagnosis.status,
+                triggerType: activeDiagnosis.triggerType,
+                jobId: activeDiagnosis.jobId,
+                title: activeDiagnosis.title,
+                anomalyProbability: activeDiagnosis.anomalyProbability,
+                message: activeDiagnosis.message,
+                evidence: activeDiagnosis.evidence,
+                causes: activeDiagnosis.causes,
+                checklist: activeDiagnosis.checklist,
+                solution: activeDiagnosis.solution,
+              }
+            : null);
+
         return (
           <MainDashboardScreen
             telemetry={telemetry}
             vehicleStatus={vehicleStatus}
-            diagnosis={diagnosis}
-            onCheckStatus={() => {
-              if (import.meta.env.VITE_USE_MOCK === "true") {
-                triggerMockDiagnosis();
-                return;
-              }
-              setNotice("실시간 진단 수신을 대기 중입니다.");
+            diagnosis={latestPendingDiagnosis}
+            pendingCount={pendingCount}
+            manualDiagnosis={manualDiagnosis}
+            onRequestDiagnosis={() => {
+              handleRequestManualDiagnosis().catch(() => {
+                setNotice("수동 진단 요청을 처리하지 못했습니다.");
+              });
             }}
-            onOpenHistory={() => setNotice("전체 내역 기능은 준비 중입니다.")}
+            onOpenHistory={() => {
+              openDiagnosisHistory().catch(() => {
+                setNotice("진단 내역을 불러오지 못했습니다.");
+              });
+            }}
           />
         );
+      }
     }
   }, [
+    activeDiagnosis,
     answerQuestion,
     currentQuestionIndex,
-    diagnosis,
+    diagnosisHistory,
     dismissWatch,
+    closeHistory,
+    historyLoading,
+    manualDiagnosis,
+    openDiagnosisHistory,
+    openHistoryDiagnosisDetail,
+    handleShowResult,
+    handleRequestManualDiagnosis,
+    pendingCount,
+    resetToMain,
     screen,
-    showResult,
+    selectedHistoryDiagnosis,
+    selectedHistoryDiagnosisId,
     startSelfCheck,
     telemetry,
     vehicleStatus,

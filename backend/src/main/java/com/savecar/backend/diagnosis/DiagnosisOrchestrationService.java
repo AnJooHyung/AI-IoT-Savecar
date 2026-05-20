@@ -13,5 +13,5 @@ public interface DiagnosisOrchestrationService {
 
     void handleLegacyTrackBRequest(LegacyTrackBRequest request);
 
-    void handleManualDiagnosisRequest(ManualDiagnosisRequest request);
+    String handleManualDiagnosisRequest(ManualDiagnosisRequest request);
 }

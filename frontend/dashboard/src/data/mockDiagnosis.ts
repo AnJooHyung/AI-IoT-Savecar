@@ -1,9 +1,13 @@
-import type { DiagnosisPayload } from "../types/diagnosis";
+import type { DiagnosisRecordDetail } from "../types/diagnosis";
 
-export const mockDiagnosis: DiagnosisPayload = {
+export const mockAutoDiagnosis: DiagnosisRecordDetail = {
+  diagnosisId: "diag-cooling-001",
+  detectedAt: "2026-05-18T10:30:00+09:00",
+  reviewed: false,
   status: "WATCH",
+  triggerType: "AUTO",
   title: "냉각계통 이상",
-  anomalyProbability: 68,
+  anomalyProbability: 72,
   message: "점진적 이상 징후가 감지되었습니다.",
   evidence: [
     {
@@ -49,3 +53,35 @@ export const mockDiagnosis: DiagnosisPayload = {
     evidenceTags: ["냉각수 온도", "RPM 불규칙", "팬 소음", "자가점검 응답"],
   },
 };
+
+export const createMockManualDiagnosis = (
+  jobId: string,
+  status: "NORMAL" | "WATCH",
+): DiagnosisRecordDetail => ({
+  ...mockAutoDiagnosis,
+  diagnosisId:
+    status === "WATCH" ? `diag-manual-watch-${jobId}` : `diag-manual-normal-${jobId}`,
+  detectedAt: new Date().toISOString(),
+  reviewed: status === "NORMAL",
+  status,
+  triggerType: "MANUAL",
+  jobId,
+  title: status === "WATCH" ? "냉각계통 정밀 점검 필요" : "차량 상태 정상",
+  anomalyProbability: status === "WATCH" ? 76 : 12,
+  message:
+    status === "WATCH"
+      ? "사용자 요청 점검과 최근 ECU 패턴을 종합한 결과 이상 가능성이 유지되었습니다."
+      : "최근 10초 ECU 데이터와 사용자 요청 기반 재점검 결과 특이 이상이 확인되지 않았습니다.",
+  solution:
+    status === "WATCH"
+      ? mockAutoDiagnosis.solution
+      : {
+          primaryCause: "즉시 점검 필요 징후 없음",
+          probability: 12,
+          drivingAdvice: "현재 상태에서는 평소처럼 주행해도 무방합니다.",
+          maintenanceAdvice: "동일 증상이 반복되면 다시 상태진단을 요청해 주세요.",
+          recommendedInspection: "정기 점검 주기 내 확인 권장",
+          estimatedCost: "즉시 조치 필요 없음",
+          evidenceTags: ["수동 점검", "최근 10초 ECU", "이상 징후 미감지"],
+        },
+});

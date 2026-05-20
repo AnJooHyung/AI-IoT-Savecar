@@ -1,13 +1,13 @@
-import { AlertTriangle } from 'lucide-react';
-import type { DiagnosisPayload } from '../../types/diagnosis';
-import type { LightTelemetry } from '../../types/telemetry';
-import { ActionButton } from '../common/ActionButton';
-import { DrivingCluster } from '../cluster/DrivingCluster';
-import { GlassPanel } from '../layout/GlassPanel';
+import { AlertTriangle } from "lucide-react";
+import type { DiagnosisRecordDetail } from "../../types/diagnosis";
+import type { LightTelemetry } from "../../types/telemetry";
+import { ActionButton } from "../common/ActionButton";
+import { DrivingCluster } from "../cluster/DrivingCluster";
+import { GlassPanel } from "../layout/GlassPanel";
 
 type WatchAlertScreenProps = {
   telemetry: LightTelemetry;
-  diagnosis: DiagnosisPayload;
+  diagnosis: DiagnosisRecordDetail;
   onDismiss: () => void;
   onProceed: () => void;
 };
@@ -18,7 +18,7 @@ export const WatchAlertScreen = ({
   onDismiss,
   onProceed,
 }: WatchAlertScreenProps) => {
-  const canStartSelfCheck = telemetry.gear === 'P';
+  const canStartSelfCheck = telemetry.gear === "P";
 
   return (
     <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
@@ -38,18 +38,16 @@ export const WatchAlertScreen = ({
           </div>
           <div className="space-y-3 rounded-[24px] border border-amber-100/10 bg-black/10 p-5">
             <p className="text-2xl text-amber-100">
-              {diagnosis.title} 이상 가능성 68%
+              {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
             </p>
-            <p className="text-sm leading-7 text-zinc-200">
-              {diagnosis.message}
-            </p>
+            <p className="text-sm leading-7 text-zinc-200">{diagnosis.message}</p>
           </div>
         </div>
         <div className="space-y-3">
           <p className="text-sm text-amber-50/85">
             {canStartSelfCheck
-              ? '정차 상태에서 상세점검을 시작할 수 있습니다.'
-              : '안전을 위해 P 기어에서만 상세점검이 가능합니다.'}
+              ? "정차 상태에서 상세 점검을 시작할 수 있습니다."
+              : "안전을 위해 P 기어에서만 상세 점검이 가능합니다."}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <ActionButton variant="ghost" onClick={onDismiss}>
@@ -64,7 +62,7 @@ export const WatchAlertScreen = ({
                 onProceed();
               }}
             >
-              상세점검
+              상세 점검
             </ActionButton>
           </div>
         </div>

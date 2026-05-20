@@ -5,11 +5,19 @@ import { GlassPanel } from "../layout/GlassPanel";
 
 type ResultCardProps = {
   solution: SolutionGuide;
-  onSave: () => void;
-  onReserve: () => void;
+  primaryActionLabel?: string;
+  onPrimaryAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 };
 
-export const ResultCard = ({ solution, onSave, onReserve }: ResultCardProps) => (
+export const ResultCard = ({
+  solution,
+  primaryActionLabel,
+  onPrimaryAction,
+  secondaryActionLabel,
+  onSecondaryAction,
+}: ResultCardProps) => (
   <GlassPanel className="flex h-full flex-col justify-between">
     <div className="space-y-6">
       <div>
@@ -46,11 +54,15 @@ export const ResultCard = ({ solution, onSave, onReserve }: ResultCardProps) => 
       </div>
     </div>
 
-    <div className="grid grid-cols-2 gap-3">
-      <ActionButton variant="secondary" onClick={onSave}>
-        진단 저장
-      </ActionButton>
-      <ActionButton onClick={onReserve}>정비 예약</ActionButton>
-    </div>
+    {primaryActionLabel || secondaryActionLabel ? (
+      <div className={`grid gap-3 ${primaryActionLabel && secondaryActionLabel ? "grid-cols-2" : "grid-cols-1"}`}>
+        {primaryActionLabel ? (
+          <ActionButton variant={secondaryActionLabel ? "secondary" : "primary"} onClick={onPrimaryAction}>
+            {primaryActionLabel}
+          </ActionButton>
+        ) : null}
+        {secondaryActionLabel ? <ActionButton onClick={onSecondaryAction}>{secondaryActionLabel}</ActionButton> : null}
+      </div>
+    ) : null}
   </GlassPanel>
 );

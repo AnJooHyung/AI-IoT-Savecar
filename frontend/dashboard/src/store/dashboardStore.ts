@@ -2,30 +2,63 @@ import { create } from "zustand";
 import type {
   CauseCandidate,
   ChecklistAnswer,
-  DiagnosisPayload,
+  DiagnosisRecordDetail,
+  DiagnosisRecordSummary,
 } from "../types/diagnosis";
 import type { DashboardScreen, LightTelemetry, VehicleStatus } from "../types/telemetry";
+
+type ManualDiagnosisState = {
+  status: "idle" | "starting" | "collecting" | "completed";
+  jobId: string | null;
+  startedAt: string | null;
+  suppressAutoResults: boolean;
+};
 
 type DashboardStore = {
   vehicleStatus: VehicleStatus;
   screen: DashboardScreen;
   telemetry: LightTelemetry;
-  diagnosis: DiagnosisPayload | null;
+  activeDiagnosis: DiagnosisRecordDetail | null;
+  diagnosisHistory: DiagnosisRecordSummary[];
+  selectedHistoryDiagnosisId: string | null;
+  selectedHistoryDiagnosis: DiagnosisRecordDetail | null;
+  pendingCount: number;
   currentQuestionIndex: number;
   checklistAnswers: Record<string, ChecklistAnswer>;
+  historyLoading: boolean;
+  manualDiagnosis: ManualDiagnosisState;
   updateTelemetry: (telemetry: Partial<LightTelemetry>) => void;
-  receiveDiagnosis: (diagnosis: DiagnosisPayload) => void;
+  receiveDiagnosis: (diagnosis: DiagnosisRecordDetail) => void;
+  setDiagnosisHistory: (history: DiagnosisRecordSummary[]) => void;
+  setSelectedHistoryDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
+  setSelectedHistoryDiagnosisId: (diagnosisId: string | null) => void;
+  setPendingCount: (count: number) => void;
+  setHistoryLoading: (loading: boolean) => void;
+  startManualDiagnosisRequest: () => void;
+  markManualDiagnosisCollecting: (jobId: string) => void;
+  completeManualDiagnosis: () => void;
+  clearManualDiagnosis: () => void;
+  openHistory: () => void;
+  closeHistory: () => void;
   startSelfCheck: () => void;
   answerQuestion: (questionId: string, answer: ChecklistAnswer) => void;
   showResult: () => void;
   dismissWatch: () => void;
   resetToMain: () => void;
+  markDiagnosisReviewedLocally: (diagnosisId: string) => void;
 };
 
 const initialTelemetry: LightTelemetry = {
   speed: 0,
   rpm: 820,
   gear: "P",
+};
+
+const initialManualDiagnosis: ManualDiagnosisState = {
+  status: "idle",
+  jobId: null,
+  startedAt: null,
+  suppressAutoResults: false,
 };
 
 const normalizeProbabilities = (candidates: CauseCandidate[]) => {
@@ -79,9 +112,15 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
   vehicleStatus: "NORMAL",
   screen: "MAIN_DASHBOARD",
   telemetry: initialTelemetry,
-  diagnosis: null,
+  activeDiagnosis: null,
+  diagnosisHistory: [],
+  selectedHistoryDiagnosisId: null,
+  selectedHistoryDiagnosis: null,
+  pendingCount: 0,
   currentQuestionIndex: 0,
   checklistAnswers: {},
+  historyLoading: false,
+  manualDiagnosis: initialManualDiagnosis,
   updateTelemetry: (telemetry) =>
     set((state) => ({
       telemetry: {
@@ -90,22 +129,99 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       },
     })),
   receiveDiagnosis: (diagnosis) =>
-    set({
-      diagnosis,
-      vehicleStatus: diagnosis.status,
-      screen: diagnosis.status === "WATCH" ? "WATCH_ALERT" : "MAIN_DASHBOARD",
-      currentQuestionIndex: 0,
-      checklistAnswers: {},
+    set((state) => {
+      const historyItem = {
+        diagnosisId: diagnosis.diagnosisId,
+        detectedAt: diagnosis.detectedAt,
+        reviewed: diagnosis.reviewed,
+        status: diagnosis.status,
+        triggerType: diagnosis.triggerType,
+        jobId: diagnosis.jobId,
+        title: diagnosis.title,
+        anomalyProbability: diagnosis.anomalyProbability,
+        message: diagnosis.message,
+        evidence: diagnosis.evidence,
+        causes: diagnosis.causes,
+        checklist: diagnosis.checklist,
+        solution: diagnosis.solution,
+      };
+      const existingHistory = state.diagnosisHistory.filter(
+        (item) => item.diagnosisId !== diagnosis.diagnosisId,
+      );
+      const nextHistory = [historyItem, ...existingHistory].sort(
+        (left, right) => new Date(right.detectedAt).getTime() - new Date(left.detectedAt).getTime(),
+      );
+      const nextPendingCount = nextHistory.filter(
+        (item) => item.status === "WATCH" && !item.reviewed,
+      ).length;
+
+      if (diagnosis.status !== "WATCH") {
+        return {
+          activeDiagnosis:
+            state.activeDiagnosis?.diagnosisId === diagnosis.diagnosisId
+              ? diagnosis
+              : state.activeDiagnosis,
+          diagnosisHistory: nextHistory,
+          pendingCount: nextPendingCount,
+          // 상단 상태 표시는 "가장 최근 진단 결과"를 우선 따르고,
+          // 과거 미확인 WATCH 건수는 pendingCount 카드로만 분리해서 보여준다.
+          vehicleStatus: "NORMAL",
+        };
+      }
+
+      return {
+        activeDiagnosis: diagnosis,
+        diagnosisHistory: nextHistory,
+        vehicleStatus: diagnosis.status,
+        screen: "WATCH_ALERT" as const,
+        currentQuestionIndex: 0,
+        checklistAnswers: {},
+        pendingCount: nextPendingCount,
+      };
     }),
+  setDiagnosisHistory: (history) => set({ diagnosisHistory: history }),
+  setSelectedHistoryDiagnosis: (diagnosis) => set({ selectedHistoryDiagnosis: diagnosis }),
+  setSelectedHistoryDiagnosisId: (diagnosisId) => set({ selectedHistoryDiagnosisId: diagnosisId }),
+  setPendingCount: (count) => set({ pendingCount: count }),
+  setHistoryLoading: (loading) => set({ historyLoading: loading }),
+  startManualDiagnosisRequest: () =>
+    set({
+      manualDiagnosis: {
+        status: "starting",
+        jobId: null,
+        startedAt: null,
+        suppressAutoResults: false,
+      },
+    }),
+  markManualDiagnosisCollecting: (jobId) =>
+    set({
+      manualDiagnosis: {
+        status: "collecting",
+        jobId,
+        startedAt: new Date().toISOString(),
+        suppressAutoResults: true,
+      },
+    }),
+  completeManualDiagnosis: () =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        status: "completed",
+        suppressAutoResults: false,
+      },
+    })),
+  clearManualDiagnosis: () => set({ manualDiagnosis: initialManualDiagnosis }),
+  openHistory: () => set({ screen: "DIAGNOSIS_HISTORY" }),
+  closeHistory: () => set({ screen: "MAIN_DASHBOARD" }),
   startSelfCheck: () =>
     set((state) => ({
-      screen: state.diagnosis ? "AI_SELF_CHECK" : state.screen,
+      screen: state.activeDiagnosis ? "AI_SELF_CHECK" : state.screen,
       currentQuestionIndex: 0,
       checklistAnswers: {},
     })),
   answerQuestion: (questionId, answer) =>
     set((state) => {
-      if (!state.diagnosis) {
+      if (!state.activeDiagnosis) {
         return state;
       }
 
@@ -114,12 +230,12 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         [questionId]: answer,
       };
       const nextIndex = state.currentQuestionIndex + 1;
-      const allAnswered = nextIndex >= state.diagnosis.checklist.length;
+      const allAnswered = nextIndex >= state.activeDiagnosis.checklist.length;
 
       return {
-        diagnosis: {
-          ...state.diagnosis,
-          causes: rebalanceCauses(state.diagnosis.causes, answer, state.currentQuestionIndex),
+        activeDiagnosis: {
+          ...state.activeDiagnosis,
+          causes: rebalanceCauses(state.activeDiagnosis.causes, answer, state.currentQuestionIndex),
         },
         checklistAnswers: nextAnswers,
         currentQuestionIndex: allAnswered ? state.currentQuestionIndex : nextIndex,
@@ -130,14 +246,36 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
   dismissWatch: () =>
     set((state) => ({
       screen: "MAIN_DASHBOARD",
-      vehicleStatus: state.diagnosis ? "WATCH" : "NORMAL",
+      vehicleStatus: state.activeDiagnosis && !state.activeDiagnosis.reviewed ? "WATCH" : "NORMAL",
     })),
   resetToMain: () =>
-    set({
-      vehicleStatus: "NORMAL",
+    set((state) => ({
+      vehicleStatus: state.diagnosisHistory[0]?.status ?? state.vehicleStatus,
       screen: "MAIN_DASHBOARD",
-      diagnosis: null,
       currentQuestionIndex: 0,
       checklistAnswers: {},
+    })),
+  markDiagnosisReviewedLocally: (diagnosisId) =>
+    set((state) => {
+      const activeDiagnosis =
+        state.activeDiagnosis?.diagnosisId === diagnosisId
+          ? { ...state.activeDiagnosis, reviewed: true }
+          : state.activeDiagnosis;
+      const selectedHistoryDiagnosis =
+        state.selectedHistoryDiagnosis?.diagnosisId === diagnosisId
+          ? { ...state.selectedHistoryDiagnosis, reviewed: true }
+          : state.selectedHistoryDiagnosis;
+      const nextHistory = state.diagnosisHistory.map((item) =>
+        item.diagnosisId === diagnosisId ? { ...item, reviewed: true } : item,
+      );
+      const pendingCount = nextHistory.filter((item) => item.status === "WATCH" && !item.reviewed).length;
+
+      return {
+        activeDiagnosis,
+        selectedHistoryDiagnosis,
+        diagnosisHistory: nextHistory,
+        pendingCount,
+        vehicleStatus: pendingCount > 0 ? "WATCH" : "NORMAL",
+      };
     }),
 }));
