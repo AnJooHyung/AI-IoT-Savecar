@@ -1,15 +1,17 @@
 import { Client } from "@stomp/stompjs";
 import { createMockTelemetryStream } from "../data/mockTelemetry";
-import { mockDiagnosis } from "../data/mockDiagnosis";
-import type { DiagnosisPayload } from "../types/diagnosis";
+import { mockAutoDiagnosis } from "../data/mockDiagnosis";
+import type { DiagnosisRecordDetail } from "../types/diagnosis";
 import type { LightTelemetry } from "../types/telemetry";
 
 type ClientCallbacks = {
   onTelemetry: (telemetry: LightTelemetry) => void;
-  onDiagnosis: (diagnosis: DiagnosisPayload) => void;
+  onDiagnosis: (diagnosis: DiagnosisRecordDetail) => void;
 };
 
 let triggerMockDiagnosisInternal: (() => void) | null = null;
+let emitMockDiagnosisInternal: ((diagnosis: DiagnosisRecordDetail) => void) | null = null;
+const mockDiagnosisTimers = new Set<number>();
 
 const toBrokerUrl = (rawEndpoint: string) => {
   if (rawEndpoint.startsWith("ws://") || rawEndpoint.startsWith("wss://")) {
@@ -34,6 +36,15 @@ export const triggerMockDiagnosis = () => {
   triggerMockDiagnosisInternal?.();
 };
 
+export const scheduleMockManualDiagnosis = (diagnosis: DiagnosisRecordDetail) => {
+  const timer = window.setTimeout(() => {
+    mockDiagnosisTimers.delete(timer);
+    emitMockDiagnosisInternal?.(diagnosis);
+  }, 10000);
+
+  mockDiagnosisTimers.add(timer);
+};
+
 export const initializeWebsocketClient = ({
   onTelemetry,
   onDiagnosis,
@@ -42,16 +53,20 @@ export const initializeWebsocketClient = ({
 
   if (useMock) {
     const stopTelemetry = createMockTelemetryStream(onTelemetry);
+    emitMockDiagnosisInternal = (diagnosis) => onDiagnosis(structuredClone(diagnosis));
     const diagnosisTimer = window.setTimeout(() => {
-      onDiagnosis(mockDiagnosis);
+      emitMockDiagnosisInternal?.(mockAutoDiagnosis);
     }, 5000);
 
-    triggerMockDiagnosisInternal = () => onDiagnosis(structuredClone(mockDiagnosis));
+    triggerMockDiagnosisInternal = () => emitMockDiagnosisInternal?.(mockAutoDiagnosis);
 
     return () => {
       stopTelemetry();
       window.clearTimeout(diagnosisTimer);
+      mockDiagnosisTimers.forEach((timer) => window.clearTimeout(timer));
+      mockDiagnosisTimers.clear();
       triggerMockDiagnosisInternal = null;
+      emitMockDiagnosisInternal = null;
     };
   }
 
@@ -89,7 +104,7 @@ export const initializeWebsocketClient = ({
 
       client?.subscribe("/topic/diagnosis", (message) => {
         try {
-          const payload = JSON.parse(message.body) as DiagnosisPayload;
+          const payload = JSON.parse(message.body) as DiagnosisRecordDetail;
           onDiagnosis(payload);
         } catch (error) {
           console.warn("Failed to parse diagnosis payload.", error);
@@ -112,6 +127,7 @@ export const initializeWebsocketClient = ({
 
   return () => {
     triggerMockDiagnosisInternal = null;
+    emitMockDiagnosisInternal = null;
     client?.deactivate();
   };
 };

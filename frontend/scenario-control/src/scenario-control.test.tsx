@@ -192,8 +192,11 @@ describe('scenario control page', () => {
       if (url.endsWith('/health')) {
         return Promise.resolve({ ok: true })
       }
-      if (url.endsWith('/api/dashboard/diagnosis/request')) {
-        return Promise.resolve({ ok: true })
+      if (url.endsWith('/api/diagnoses/manual')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ jobId: 'manual-job-001', status: 'STARTED' }),
+        })
       }
       return Promise.reject(new Error('unexpected request'))
     })
@@ -208,21 +211,13 @@ describe('scenario control page', () => {
     fireEvent.click(screen.getByRole('button', { name: '진단 시작' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('http://localhost:8080/api/dashboard/diagnosis/request', {
+      expect(fetchMock).toHaveBeenCalledWith('http://localhost:8080/api/diagnoses/manual', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          vehicleId: 'DIESEL-001',
-          requestedBy: 'scenario-control',
-          reason: 'manual-check',
-        }),
         signal: expect.any(AbortSignal),
       })
     })
 
-    expect(screen.getByText('진단 요청 완료')).toBeInTheDocument()
+    expect(screen.getByText('진단 요청 완료 (manual-job-001)')).toBeInTheDocument()
   })
 
   it('updates slider defaults when fault scenario and gear change', () => {

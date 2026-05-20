@@ -20,6 +20,8 @@ from simulator.service import SimulatorService
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
+# simulator는 현재 10초 averaged Track B payload producer 역할을 한다.
+# dashboard 직접 계약은 backend가 책임지므로, 여기서는 backend 자동 진단 endpoint로만 전송한다.
 BACKEND_SENSOR_DATA_URL = os.getenv(
     "BACKEND_SENSOR_DATA_URL",
     "http://localhost:8080/api/diagnosis/track-b/auto",

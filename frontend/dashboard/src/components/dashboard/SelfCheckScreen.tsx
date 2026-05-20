@@ -1,15 +1,14 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import type { DiagnosisPayload } from "../../types/diagnosis";
-import type { ChecklistAnswer } from "../../types/diagnosis";
+import type { ChecklistAnswer, DiagnosisRecordDetail } from "../../types/diagnosis";
 import { CauseRanking } from "../diagnosis/CauseRanking";
 import { EvidenceList } from "../diagnosis/EvidenceList";
 import { SelfCheckCard } from "../diagnosis/SelfCheckCard";
 import { GlassPanel } from "../layout/GlassPanel";
 
 type SelfCheckScreenProps = {
-  diagnosis: DiagnosisPayload;
+  diagnosis: DiagnosisRecordDetail;
   currentQuestionIndex: number;
   onAnswer: (questionId: string, answer: ChecklistAnswer) => void;
 };
@@ -27,7 +26,7 @@ export const SelfCheckScreen = ({
     <div className="flex h-full flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
-          WATCH | {diagnosis.title} 이상 가능성 68%
+          WATCH | {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
         </p>
       </div>
       <div className="grid flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">

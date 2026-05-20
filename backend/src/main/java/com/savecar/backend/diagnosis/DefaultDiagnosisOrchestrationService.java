@@ -1,5 +1,6 @@
 package com.savecar.backend.diagnosis;
 
+import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.client.DiagnosisClient;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
@@ -8,37 +9,37 @@ import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
 import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
+import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
-import com.savecar.backend.simulator.dto.ExhaustEcuSnapshot;
 import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotSample;
 import com.savecar.backend.telemetry.dto.LightTelemetryMessage;
 import com.savecar.backend.websocket.DashboardCompatibilityMapper;
-import com.savecar.backend.websocket.DashboardPushService;
 import com.savecar.backend.websocket.DashboardDiagnosisMapper;
+import com.savecar.backend.websocket.DashboardDiagnosisMessage;
+import com.savecar.backend.websocket.DashboardPushService;
+import com.savecar.backend.websocket.DiagnosisMessageContext;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
-@Service
 /**
- * Savecar 진단 흐름의 핵심 오케스트레이터다.
+ * Track B automatic diagnosis, legacy simulator payload, and manual diagnosis requests
+ * are all orchestrated here and converted into the dashboard websocket contract.
  *
- * <p>이 클래스는 세 가지 입력을 처리한다.
- * Track B newer snapshot, Track B legacy 자동 진단 payload, 그리고 사용자의 수동 진단 요청이다.
- * 각 입력을 diagnosis result로 바꾼 뒤 필요하면 GPT 가이드를 붙이고,
- * 마지막에는 dashboard websocket topic으로 push한다.</p>
+ * <p>Manual diagnosis is intentionally delayed for a fixed collection window so that the
+ * frontend can stay in "collecting" state instead of immediately completing.</p>
  */
+@Service
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
-
-    private static final Logger log = LoggerFactory.getLogger(DefaultDiagnosisOrchestrationService.class);
 
     private final DiagnosisClient diagnosisClient;
     private final GptEnrichmentService gptEnrichmentService;
@@ -47,6 +48,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private final DashboardDiagnosisMapper dashboardDiagnosisMapper;
     private final DashboardCompatibilityMapper dashboardCompatibilityMapper;
     private final SimulatorClient simulatorClient;
+    private final DiagnosisHistoryService diagnosisHistoryService;
+    private final TaskScheduler taskScheduler;
+    private final long manualWindowSeconds;
 
     public DefaultDiagnosisOrchestrationService(
             DiagnosisClient diagnosisClient,
@@ -55,7 +59,10 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             SimulatorSnapshotMapper simulatorSnapshotMapper,
             DashboardDiagnosisMapper dashboardDiagnosisMapper,
             DashboardCompatibilityMapper dashboardCompatibilityMapper,
-            SimulatorClient simulatorClient
+            SimulatorClient simulatorClient,
+            DiagnosisHistoryService diagnosisHistoryService,
+            TaskScheduler taskScheduler,
+            @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds
     ) {
         this.diagnosisClient = diagnosisClient;
         this.gptEnrichmentService = gptEnrichmentService;
@@ -64,28 +71,32 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.dashboardDiagnosisMapper = dashboardDiagnosisMapper;
         this.dashboardCompatibilityMapper = dashboardCompatibilityMapper;
         this.simulatorClient = simulatorClient;
+        this.diagnosisHistoryService = diagnosisHistoryService;
+        this.taskScheduler = taskScheduler;
+        this.manualWindowSeconds = manualWindowSeconds;
     }
 
-    @Override
     /**
-     * samples 기반 newer snapshot이 들어왔을 때의 자동 진단 경로다.
+     * Primary automatic diagnosis path for the simulator snapshot payload.
      */
+    @Override
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = requestDiagnosisWithFallback(request, aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = enrichWatchGuidanceSafely(diagnosisResult, aiDiagnosisRequest);
+        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
         LightTelemetryMessage telemetry = toTelemetry(request);
 
-        pushDashboardMessages(telemetry, diagnosisResult, watchGuidance);
+        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    @Override
     /**
-     * 현재 local simulator가 보내는 legacy averaged Track B payload의 자동 진단 경로다.
+     * Current local simulator still sends the averaged legacy Track B payload every 10 seconds.
+     * The backend keeps accepting that payload as the automatic diagnosis contract.
      */
+    @Override
     public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
         DiagnosisResult diagnosisResult = buildLegacyFallbackDiagnosis(request);
-        Optional<WatchGuidance> watchGuidance = enrichWatchGuidanceSafely(
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
                 toLegacyAiDiagnosisRequest(request)
         );
@@ -101,17 +112,34 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 request.windowEnd().toInstant()
         );
 
-        pushDashboardMessages(telemetry, diagnosisResult, watchGuidance);
+        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    @Override
     /**
-     * 사용자가 "진단 시작" 버튼을 눌렀을 때의 수동 진단 경로다.
+     * Manual diagnosis starts immediately from the API point of view, but the actual diagnosis
+     * result is published after the configured manual collection window.
      *
-     * <p>현재는 simulator의 전용 10초 buffer 반환 endpoint가 없어서,
-     * latest control과 driving state를 읽어 backend가 즉시 diagnosis 메시지를 구성한다.</p>
+     * <p>This preserves the dashboard's delayed/collecting UX and lets the frontend suppress
+     * automatic results while the user-initiated diagnosis is in progress.</p>
      */
-    public void handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
+    @Override
+    public String handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
+        String jobId = UUID.randomUUID().toString();
+        taskScheduler.schedule(
+                () -> runManualDiagnosisJob(request, jobId),
+                Instant.now().plusSeconds(manualWindowSeconds)
+        );
+        return jobId;
+    }
+
+    /**
+     * Executes the actual manual diagnosis after the collection window elapses.
+     *
+     * <p>For now the backend does not pull a dedicated raw 10-second buffer from the simulator.
+     * Instead it evaluates the latest simulator control/driving state after the delay and
+     * publishes that result as the manual diagnosis output.</p>
+     */
+    private void runManualDiagnosisJob(ManualDiagnosisRequest request, String jobId) {
         var latestControl = simulatorClient.getLatestControl()
                 .orElseThrow(() -> new IllegalStateException("Simulator latest control is unavailable."));
         var drivingState = simulatorClient.getDrivingState()
@@ -133,7 +161,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 List.of()
         );
 
-        Optional<WatchGuidance> watchGuidance = enrichWatchGuidanceSafely(
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
                 new AiDiagnosisRequest(
                         request.vehicleId(),
@@ -141,7 +169,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                         "SIMULATOR_MANUAL_REQUEST",
                         latestControl.scenarioId(),
                         latestControl.scenarioActive(),
-                        10,
+                        (int) manualWindowSeconds,
                         1,
                         List.of()
                 )
@@ -156,70 +184,61 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 Instant.now()
         );
 
-        pushDashboardMessages(telemetry, diagnosisResult, watchGuidance);
+        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, jobId);
     }
 
     /**
-     * diagnosis client 호출이 실패하면 backend 내부 fallback diagnosis로 계속 흐름을 이어 간다.
+     * Expands the internal diagnosis result into dashboard payload, stores history, and pushes it
+     * through websocket topics used by the current frontend.
      */
-    private DiagnosisResult requestDiagnosisWithFallback(
-            SimulatorSnapshotRequest request,
-            AiDiagnosisRequest aiDiagnosisRequest
-    ) {
-        try {
-            return diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        } catch (RuntimeException exception) {
-            log.warn(
-                    "AI diagnosis request failed. Falling back to backend diagnosis. vehicleId={}, scenarioId={}",
-                    request.vehicleId(),
-                    request.scenarioId(),
-                    exception
-            );
-            return buildFallbackDiagnosis(request);
-        }
-    }
-
-    /**
-     * WATCH일 때만 GPT enrichment를 시도하고, 실패해도 diagnosis push는 계속 진행한다.
-     */
-    private Optional<WatchGuidance> enrichWatchGuidanceSafely(
+    private DashboardDiagnosisMessage publishDiagnosis(
+            LightTelemetryMessage telemetry,
             DiagnosisResult diagnosisResult,
-            AiDiagnosisRequest aiDiagnosisRequest
+            Optional<WatchGuidance> watchGuidance,
+            DiagnosisTriggerType triggerType,
+            String jobId
     ) {
-        try {
-            return gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
-        } catch (RuntimeException exception) {
-            log.warn(
-                    "GPT enrichment failed. Continuing without watch guidance. vehicleId={}, status={}",
-                    diagnosisResult.vehicleId(),
-                    diagnosisResult.status(),
-                    exception
-            );
-            return Optional.empty();
-        }
+        boolean reviewed = diagnosisResult.status() == VehicleStatus.NORMAL;
+        DiagnosisMessageContext context = new DiagnosisMessageContext(
+                UUID.randomUUID().toString(),
+                diagnosisResult.timestamp(),
+                reviewed,
+                triggerType,
+                jobId
+        );
+        DashboardDiagnosisMessage diagnosisMessage = dashboardDiagnosisMapper.toDashboardDiagnosisMessage(
+                diagnosisResult,
+                watchGuidance,
+                context
+        );
+        diagnosisHistoryService.save(diagnosisMessage);
+
+        dashboardPushService.pushLightTelemetry(telemetry);
+        dashboardPushService.pushDiagnosis(diagnosisMessage);
+        dashboardPushService.pushDashboardCompatibility(
+                dashboardCompatibilityMapper.toCompatibilityMessage(telemetry, diagnosisResult, watchGuidance)
+        );
+        return diagnosisMessage;
     }
 
     /**
-     * newer snapshot에 대한 backend stub/fallback diagnosis를 만든다.
+     * Adapts the legacy automatic payload into the minimal AI request shape used by GPT enrichment.
      */
-    private DiagnosisResult buildFallbackDiagnosis(SimulatorSnapshotRequest request) {
-        boolean watch = request.scenarioActive() && !"NORMAL".equalsIgnoreCase(request.scenarioId());
-        SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
-
-        return new DiagnosisResult(
+    private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
+        return new AiDiagnosisRequest(
                 request.vehicleId(),
-                request.timestamp().toInstant(),
-                watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
-                watch ? 0.74 : 0.04,
-                watch ? 0.24 : 0.0,
-                watch ? buildFallbackCauses(request) : List.of(),
-                watch ? 0.78 : 0.97,
-                watch ? buildFallbackEvidence(sample.ecuGroups().exhaustEcu()) : List.of()
+                request.windowEnd(),
+                "SIMULATOR_LEGACY_WINDOW",
+                request.scenarioTag(),
+                !"NORMAL".equalsIgnoreCase(request.scenarioTag()),
+                10,
+                1,
+                List.of()
         );
     }
 
     /**
-     * legacy Track B payload에 대한 backend stub/fallback diagnosis를 만든다.
+     * Stub fallback diagnosis for the current averaged legacy Track B payload.
      */
     private DiagnosisResult buildLegacyFallbackDiagnosis(LegacyTrackBRequest request) {
         boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
@@ -255,58 +274,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * legacy payload를 GPT enrichment용 최소 AI request 형태로 감싼다.
-     */
-    private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
-        return new AiDiagnosisRequest(
-                request.vehicleId(),
-                request.windowEnd(),
-                "SIMULATOR_LEGACY_WINDOW",
-                request.scenarioTag(),
-                !"NORMAL".equalsIgnoreCase(request.scenarioTag()),
-                10,
-                1,
-                List.of()
-        );
-    }
-
-    /**
-     * scenario id를 dashboard용 원인 후보 목록으로 바꾼다.
-     */
-    private List<CauseCandidate> buildFallbackCauses(SimulatorSnapshotRequest request) {
-        String code = request.scenarioId()
-                .toLowerCase(Locale.ROOT)
-                .replace('_', '-');
-        String label = request.scenarioLabel() == null || request.scenarioLabel().isBlank()
-                ? request.scenarioId()
-                : request.scenarioLabel();
-
-        return List.of(new CauseCandidate(code, label, 0.78));
-    }
-
-    /**
-     * stub diagnosis에서 dashboard에 보여 줄 핵심 근거 신호를 구성한다.
-     */
-    private List<EvidenceItem> buildFallbackEvidence(ExhaustEcuSnapshot exhaustEcu) {
-        return List.of(
-                new EvidenceItem("egrError", exhaustEcu.egrError(), 2.0, exhaustEcu.egrError() - 2.0),
-                new EvidenceItem(
-                        "dpfBank1DeltaPressure",
-                        exhaustEcu.dpfBank1DeltaPressure(),
-                        1.2,
-                        exhaustEcu.dpfBank1DeltaPressure() - 1.2
-                ),
-                new EvidenceItem(
-                        "exhaustPressureBank1",
-                        exhaustEcu.exhaustPressureBank1(),
-                        1.5,
-                        exhaustEcu.exhaustPressureBank1() - 1.5
-                )
-        );
-    }
-
-    /**
-     * 최신 주행 샘플을 Track A 스타일의 websocket telemetry 메시지로 바꾼다.
+     * Converts the newest simulator sample into the Track A websocket telemetry shape.
      */
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
@@ -317,23 +285,6 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 sample.driving().rpm(),
                 sample.driving().gear(),
                 request.timestamp().toInstant()
-        );
-    }
-
-    /**
-     * telemetry, diagnosis, compatibility 메시지를 한 번에 dashboard로 push한다.
-     */
-    private void pushDashboardMessages(
-            LightTelemetryMessage telemetry,
-            DiagnosisResult diagnosisResult,
-            Optional<WatchGuidance> watchGuidance
-    ) {
-        dashboardPushService.pushLightTelemetry(telemetry);
-        dashboardPushService.pushDiagnosis(
-                dashboardDiagnosisMapper.toDashboardDiagnosisMessage(diagnosisResult, watchGuidance)
-        );
-        dashboardPushService.pushDashboardCompatibility(
-                dashboardCompatibilityMapper.toCompatibilityMessage(telemetry, diagnosisResult, watchGuidance)
         );
     }
 }

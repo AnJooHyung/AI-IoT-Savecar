@@ -1,27 +1,37 @@
-import type { DiagnosisPayload } from "../../types/diagnosis";
+import type { DiagnosisRecordDetail } from "../../types/diagnosis";
 import { EvidenceChips } from "../diagnosis/EvidenceChips";
 import { ResultCard } from "../diagnosis/ResultCard";
 import { GlassPanel } from "../layout/GlassPanel";
 
 type ResultGuideScreenProps = {
-  diagnosis: DiagnosisPayload;
-  onSave: () => void;
-  onReserve: () => void;
+  diagnosis: DiagnosisRecordDetail;
+  primaryActionLabel?: string;
+  onPrimaryAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
 };
 
 export const ResultGuideScreen = ({
   diagnosis,
-  onSave,
-  onReserve,
+  primaryActionLabel,
+  onPrimaryAction,
+  secondaryActionLabel,
+  onSecondaryAction,
 }: ResultGuideScreenProps) => (
   <div className="flex h-full flex-col gap-5">
     <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
       <p className="text-sm tracking-[0.12em] text-amber-100">
-        WATCH | {diagnosis.title} 이상 가능성 72%
+        {diagnosis.status} | {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
       </p>
     </div>
     <div className="grid flex-1 gap-5 xl:grid-cols-[1.1fr_0.9fr]">
-      <ResultCard solution={diagnosis.solution} onSave={onSave} onReserve={onReserve} />
+      <ResultCard
+        solution={diagnosis.solution}
+        primaryActionLabel={primaryActionLabel}
+        onPrimaryAction={onPrimaryAction}
+        secondaryActionLabel={secondaryActionLabel}
+        onSecondaryAction={onSecondaryAction}
+      />
       <GlassPanel className="space-y-6">
         <div>
           <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">이상 근거</p>

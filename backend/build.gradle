@@ -7,6 +7,15 @@ plugins {
 group = 'com.savecar'
 version = '0.0.1-SNAPSHOT'
 
+/*
+ * Windows local dev 환경에서는 IDE/바이러스 스캐너/이전 Java 프로세스가 backend/build 를 잠그는 경우가 있다.
+ * savecarBuildDir project property 를 주면 산출물 경로를 별도 디렉터리로 옮겨 테스트를 안정적으로 돌릴 수 있다.
+ */
+def customBuildDir = providers.gradleProperty('savecarBuildDir').orNull
+if (customBuildDir) {
+    layout.buildDirectory.set(file(customBuildDir))
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)

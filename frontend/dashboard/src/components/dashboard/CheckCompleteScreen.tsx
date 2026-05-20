@@ -1,10 +1,10 @@
 import { CheckCircle2 } from "lucide-react";
-import type { DiagnosisPayload } from "../../types/diagnosis";
+import type { DiagnosisRecordDetail } from "../../types/diagnosis";
 import { ActionButton } from "../common/ActionButton";
 import { GlassPanel } from "../layout/GlassPanel";
 
 type CheckCompleteScreenProps = {
-  diagnosis: DiagnosisPayload;
+  diagnosis: DiagnosisRecordDetail;
   onShowResult: () => void;
 };
 
@@ -20,7 +20,7 @@ export const CheckCompleteScreen = ({ diagnosis, onShowResult }: CheckCompleteSc
         <p className="text-sm leading-7 text-zinc-300">
           운전자 응답과 센서 근거를 함께 분석했습니다.
         </p>
-        <p className="text-2xl text-amber-100">{diagnosis.title} 이상 가능성 72%</p>
+        <p className="text-2xl text-amber-100">{diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%</p>
       </div>
       <ActionButton onClick={onShowResult}>분석결과 보기</ActionButton>
     </GlassPanel>

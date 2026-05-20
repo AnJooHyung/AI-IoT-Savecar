@@ -10,15 +10,17 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
-@Component
 /**
- * backend 내부 diagnosis 결과를 dashboard 전용 payload로 바꾸는 매퍼다.
+ * backend 내부 diagnosis 결과를 dashboard 전용 payload로 바꾸는 mapper다.
+ * 최신 dashboard는 websocket 한 건에도 diagnosisId, review 상태, triggerType까지 같이 기대한다.
  */
+@Component
 public class DashboardDiagnosisMapper {
 
     public DashboardDiagnosisMessage toDashboardDiagnosisMessage(
             DiagnosisResult diagnosisResult,
-            Optional<WatchGuidance> watchGuidance
+            Optional<WatchGuidance> watchGuidance,
+            DiagnosisMessageContext context
     ) {
         List<DiagnosisCauseView> causes = mapCauses(diagnosisResult.causeCandidates());
         List<DiagnosisEvidenceView> evidence = mapEvidence(diagnosisResult.evidence());
@@ -28,7 +30,12 @@ public class DashboardDiagnosisMapper {
         if (diagnosisResult.status() == VehicleStatus.WATCH) {
             WatchGuidance guidance = watchGuidance.orElseGet(this::emptyWatchGuidance);
             return new DashboardDiagnosisMessage(
+                    context.diagnosisId(),
+                    context.detectedAt(),
+                    context.reviewed(),
                     VehicleStatus.WATCH,
+                    context.triggerType(),
+                    context.jobId(),
                     primaryCause,
                     anomalyProbability,
                     blankToDefault(guidance.finalSummary(), "점검이 필요한 이상 징후가 감지되었습니다."),
@@ -38,20 +45,25 @@ public class DashboardDiagnosisMapper {
                     new DiagnosisSolutionView(
                             primaryCause,
                             causes.isEmpty() ? anomalyProbability : causes.get(0).probability(),
-                            blankToDefault(guidance.driverExplanation(), "주행 중 경고 징후를 확인하고 무리한 운행을 피하세요."),
+                            blankToDefault(guidance.driverExplanation(), "주행 중 경고 징후를 확인하고 무리한 운행은 피해주세요."),
                             joinActions(guidance.recommendedActions()),
                             joinActions(guidance.recommendedActions()),
-                            blankToDefault(guidance.estimatedCost(), "점검 후 산정 필요"),
+                            blankToDefault(guidance.estimatedCost(), "점검 후 견적 확인 필요"),
                             buildEvidenceTags(evidence, causes)
                     )
             );
         }
 
         return new DashboardDiagnosisMessage(
+                context.diagnosisId(),
+                context.detectedAt(),
+                context.reviewed(),
                 VehicleStatus.NORMAL,
+                context.triggerType(),
+                context.jobId(),
                 "정상 주행 상태",
                 anomalyProbability,
-                "현재 수집된 기준에서는 정상 범위입니다.",
+                "현재 수집된 기준값에서는 정상 범위입니다.",
                 evidence,
                 causes,
                 List.of(),
@@ -61,7 +73,7 @@ public class DashboardDiagnosisMapper {
                         "현재와 같은 운행 상태를 유지하세요.",
                         "즉시 정비는 필요하지 않습니다.",
                         "정기 점검 주기에 맞춰 확인하세요.",
-                        "즉시 점검 비용 없음",
+                        "즉시 정비 비용 없음",
                         List.of()
                 )
         );
@@ -140,7 +152,7 @@ public class DashboardDiagnosisMapper {
 
     private String joinActions(List<String> actions) {
         if (actions == null || actions.isEmpty()) {
-            return "점검 항목을 확인하세요.";
+            return "정비 센터에 문의 후 확인하세요.";
         }
         return String.join(" / ", actions);
     }

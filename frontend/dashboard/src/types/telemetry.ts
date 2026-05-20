@@ -10,6 +10,7 @@ export type VehicleStatus = "NORMAL" | "WATCH";
 
 export type DashboardScreen =
   | "MAIN_DASHBOARD"
+  | "DIAGNOSIS_HISTORY"
   | "WATCH_ALERT"
   | "AI_SELF_CHECK"
   | "CHECK_COMPLETE"

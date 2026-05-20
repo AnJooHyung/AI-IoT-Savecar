@@ -18,6 +18,11 @@ public final class ApiPaths {
     public static final String DASHBOARD_BASE = "/api/dashboard";
     public static final String MANUAL_DIAGNOSIS_REQUEST = "/diagnosis/request";
 
+    public static final String DIAGNOSES_BASE = "/api/diagnoses";
+    public static final String DIAGNOSES_MANUAL = "/manual";
+    public static final String DIAGNOSES_PENDING_COUNT = "/pending-count";
+    public static final String DIAGNOSES_REVIEW = "/review";
+
     public static final String CONSOLE_BASE = "/api/console";
     public static final String CONSOLE_RELAY = "/relay";
 
