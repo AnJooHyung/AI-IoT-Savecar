@@ -26,6 +26,10 @@ BACKEND_SENSOR_DATA_URL = os.getenv(
     "BACKEND_SENSOR_DATA_URL",
     "http://100.86.18.56:8080/api/diagnosis/track-b/auto",
 )
+BACKEND_LIGHT_TELEMETRY_URL = os.getenv(
+    "BACKEND_LIGHT_TELEMETRY_URL",
+    "http://100.86.18.56:8080/api/telemetry/light",
+)
 
 DEFAULT_CONTROL = ControlCommand(
     vehicleId="DIESEL-001",
@@ -45,6 +49,7 @@ service = SimulatorService(
     loader=DatasetLoader(),
     latest_control=DEFAULT_CONTROL,
     backend_sensor_data_url=BACKEND_SENSOR_DATA_URL,
+    backend_light_telemetry_url=BACKEND_LIGHT_TELEMETRY_URL,
 )
 
 

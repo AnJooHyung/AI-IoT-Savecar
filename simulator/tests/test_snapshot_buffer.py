@@ -20,6 +20,7 @@ def build_service() -> SimulatorService:
             brake=0,
         ),
         backend_sensor_data_url="http://localhost:8080/api/diagnosis/track-b/auto",
+        backend_light_telemetry_url="http://localhost:8080/api/telemetry/light",
     )
 
 
@@ -88,12 +89,18 @@ def test_p_gear_sample_has_zero_speed():
 def test_p_gear_does_not_buffer_or_send_samples():
     service = build_service()
     sent_payloads = []
+    sent_track_a = []
 
     def fake_sender(payload: dict) -> int:
         sent_payloads.append(payload)
         return 202
 
+    def fake_light_sender(payload: dict) -> int:
+        sent_track_a.append(payload)
+        return 202
+
     service.snapshot_sender = fake_sender
+    service.light_telemetry_sender = fake_light_sender
     service.apply_control(
         ControlCommand(
             vehicleId="DIESEL-001",
@@ -114,6 +121,8 @@ def test_p_gear_does_not_buffer_or_send_samples():
         service.sampling_tick()
 
     assert sent_payloads == []
+    assert len(sent_track_a) == 12
+    assert all(item["gear"] == "P" for item in sent_track_a)
     assert service.get_buffer_status().sampleCount == 0
 
 
@@ -142,6 +151,25 @@ def test_snapshot_payload_is_built_after_ten_samples():
     assert payload["nodeSignals"]["engineRpm"] > 0
     assert service.get_buffer_status().sampleCount == 0
     assert service.last_send_status == 200
+
+
+def test_light_telemetry_is_sent_every_tick():
+    service = build_service()
+    sent_track_a = []
+
+    def fake_light_sender(payload: dict) -> int:
+        sent_track_a.append(payload)
+        return 202
+
+    service.light_telemetry_sender = fake_light_sender
+
+    service.sampling_tick()
+    service.sampling_tick()
+
+    assert len(sent_track_a) == 2
+    assert sent_track_a[0]["vehicleId"] == "DIESEL-001"
+    assert {"speedKmh", "rpm", "gear"} <= set(sent_track_a[0].keys())
+    assert service.last_light_telemetry_status == 202
 
 
 def test_scenario_change_clears_existing_buffer():
