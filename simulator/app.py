@@ -24,7 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 # dashboard 직접 계약은 backend가 책임지므로, 여기서는 backend 자동 진단 endpoint로만 전송한다.
 BACKEND_SENSOR_DATA_URL = os.getenv(
     "BACKEND_SENSOR_DATA_URL",
-    "http://localhost:8080/api/diagnosis/track-b/auto",
+    "http://100.86.18.56:8080/api/diagnosis/track-b/auto",
 )
 
 DEFAULT_CONTROL = ControlCommand(
@@ -81,10 +81,13 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "http://100.86.18.56:3000",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://100.86.18.56:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
+        "http://100.86.18.56:5174",
     ],
     allow_credentials=False,
     allow_methods=["*"],

@@ -148,7 +148,7 @@ describe('scenario control page', () => {
     fireEvent.click(screen.getByRole('button', { name: '시나리오 적용' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('http://localhost:8000/control', {
+      expect(fetchMock).toHaveBeenCalledWith('http://100.86.18.56:8000/control', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -211,7 +211,7 @@ describe('scenario control page', () => {
     fireEvent.click(screen.getByRole('button', { name: '진단 시작' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('http://localhost:8080/api/diagnoses/manual', {
+      expect(fetchMock).toHaveBeenCalledWith('http://100.86.18.56:8080/api/diagnoses/manual', {
         method: 'POST',
         signal: expect.any(AbortSignal),
       })

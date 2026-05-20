@@ -70,7 +70,7 @@ export const initializeWebsocketClient = ({
     };
   }
 
-  const endpoint = toBrokerUrl(import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws");
+  const endpoint = toBrokerUrl(import.meta.env.VITE_WS_URL || "ws://100.86.18.56:8080/ws");
   let client: Client | null = null;
 
   try {

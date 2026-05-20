@@ -8,7 +8,7 @@ import type {
 } from "../types/diagnosis";
 
 const useMock = import.meta.env.VITE_USE_MOCK === "true";
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8080").replace(/\/$/, "");
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "http://100.86.18.56:8080").replace(/\/$/, "");
 
 let mockHistory: DiagnosisRecordDetail[] = [];
 

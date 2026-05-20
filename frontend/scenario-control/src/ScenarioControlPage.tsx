@@ -25,8 +25,8 @@ type SubmitState =
 type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
-const SIMULATOR_BASE_URL = 'http://localhost:8000'
-const BACKEND_BASE_URL = 'http://localhost:8080'
+const SIMULATOR_BASE_URL = 'http://100.86.18.56:8000'
+const BACKEND_BASE_URL = 'http://100.86.18.56:8080'
 const REQUEST_TIMEOUT_MS = 5000
 
 function SectionTitle({

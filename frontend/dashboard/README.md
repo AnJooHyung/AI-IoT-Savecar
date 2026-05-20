@@ -104,8 +104,8 @@ VITE_USE_MOCK=true
 
 ```env
 VITE_USE_MOCK=false
-VITE_WS_URL=ws://localhost:8080/ws
-VITE_API_BASE_URL=http://localhost:8080
+VITE_WS_URL=ws://100.86.18.56:8080/ws
+VITE_API_BASE_URL=http://100.86.18.56:8080
 ```
 
 협업 시에는 `.env`를 GitHub에 직접 올리기보다, `.env.example` 형태로 예시 파일을 공유하고 각자 로컬에서 `.env`를 만드는 방식을 권장합니다.  

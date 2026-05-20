@@ -161,10 +161,10 @@ cd ../frontend
 
 ## Local Integration Notes
 
-- Simulator auto snapshot push target: `POST http://localhost:8080/api/diagnosis/track-b/auto`
-- Compatibility endpoint still available: `POST http://localhost:8080/sensor/data`
-- Scenario control apply action: `POST http://localhost:8000/control`
-- Manual diagnosis request: `POST http://localhost:8080/api/dashboard/diagnosis/request`
-- Dashboard websocket URL: `ws://localhost:8080/ws`
+- Simulator auto snapshot push target: `POST http://100.86.18.56:8080/api/diagnosis/track-b/auto`
+- Compatibility endpoint still available: `POST http://100.86.18.56:8080/sensor/data`
+- Scenario control apply action: `POST http://100.86.18.56:8000/control`
+- Manual diagnosis request: `POST http://100.86.18.56:8080/api/diagnoses/manual`
+- Dashboard websocket URL: `ws://100.86.18.56:8080/ws`
 - Dashboard topics: `/topic/telemetry/light`, `/topic/diagnosis`
 - Current local development default: backend stub diagnosis + stub GPT
