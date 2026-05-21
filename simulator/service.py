@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 SnapshotSender = Callable[[dict[str, Any]], int]
+LightTelemetrySender = Callable[[dict[str, Any]], int]
 
 DRIVING_STATE_BY_GEAR = {
     "P": "PARKED",
@@ -36,6 +37,7 @@ class SimulatorService:
     loader: DatasetLoader
     latest_control: ControlCommand
     backend_sensor_data_url: str
+    backend_light_telemetry_url: str
     current_index: int = 0
     km: float = 18420.7
     sample_interval_sec: int = 1
@@ -44,13 +46,19 @@ class SimulatorService:
     last_snapshot_sent_at: str | None = None
     last_send_status: int | None = None
     last_send_error: str | None = None
+    last_light_telemetry_sent_at: str | None = None
+    last_light_telemetry_status: int | None = None
+    last_light_telemetry_error: str | None = None
     last_buffer_scenario_id: str | None = None
     snapshot_sender: SnapshotSender | None = None
+    light_telemetry_sender: LightTelemetrySender | None = None
     _lock: Lock = field(default_factory=Lock, repr=False)
 
     def __post_init__(self) -> None:
         if self.snapshot_sender is None:
             self.snapshot_sender = self._send_snapshot_request
+        if self.light_telemetry_sender is None:
+            self.light_telemetry_sender = self._send_light_telemetry_request
 
     def apply_control(self, payload: ControlCommand) -> ControlAcceptedResponse:
         with self._lock:
@@ -110,45 +118,48 @@ class SimulatorService:
             return self._build_sample_locked(control, offset_sec)
 
     def sampling_tick(self) -> None:
-        # AUTO_DETECT 모드의 실질적인 시작점이다.
-        # 1초 샘플을 누적하고 10개가 쌓이면 legacy Track B payload를 backend로 자동 전송한다.
+        # Every second the simulator produces Track A light telemetry.
+        # Separately it keeps buffering samples and sends Track B every 10 seconds.
         with self._lock:
             control = self.latest_control
+            sample = self._build_sample_locked(control, len(self.sample_buffer))
+            light_telemetry_payload = self._build_light_telemetry_payload_locked(control, sample)
+
+            snapshot_payload = None
             if control.gear == "P":
                 self.sample_buffer.clear()
                 self.last_buffer_scenario_id = None
-                logger.info("[SIM] sampling paused vehicleId=%s reason=gear_P", control.vehicleId)
-                return
+                logger.info("[SIM] sampling buffer paused vehicleId=%s reason=gear_P", control.vehicleId)
+            else:
+                if self.last_buffer_scenario_id and self.last_buffer_scenario_id != control.faultScenarioId:
+                    self.sample_buffer.clear()
+                    logger.info(
+                        "[SIMULATOR] scenario changed previous=%s current=%s buffer cleared",
+                        self.last_buffer_scenario_id,
+                        control.faultScenarioId,
+                    )
 
-            if self.last_buffer_scenario_id and self.last_buffer_scenario_id != control.faultScenarioId:
-                self.sample_buffer.clear()
+                self.sample_buffer.append(sample)
+                self.last_buffer_scenario_id = control.faultScenarioId
+                sample_count = len(self.sample_buffer)
                 logger.info(
-                    "[SIMULATOR] scenario changed previous=%s current=%s buffer cleared",
-                    self.last_buffer_scenario_id,
+                    "[SIMULATOR] sample buffered faultScenarioId=%s gear=%s count=%s/%s speed=%s rpm=%s",
                     control.faultScenarioId,
+                    control.gear,
+                    sample_count,
+                    self.snapshot_window_sec,
+                    sample["sensors"]["speedObd"],
+                    sample["sensors"]["engineRpm"],
                 )
 
-            sample = self._build_sample_locked(control, len(self.sample_buffer))
-            self.sample_buffer.append(sample)
-            self.last_buffer_scenario_id = control.faultScenarioId
-            sample_count = len(self.sample_buffer)
-            logger.info(
-                "[SIMULATOR] sample buffered faultScenarioId=%s gear=%s count=%s/%s speed=%s rpm=%s",
-                control.faultScenarioId,
-                control.gear,
-                sample_count,
-                self.snapshot_window_sec,
-                sample["sensors"]["speedObd"],
-                sample["sensors"]["engineRpm"],
-            )
+                if sample_count >= self.snapshot_window_sec:
+                    snapshot_payload = self._build_snapshot_payload_locked(control)
+                    self.sample_buffer.clear()
 
-            if sample_count < self.snapshot_window_sec:
-                return
+        self._send_light_telemetry_payload(light_telemetry_payload)
 
-            payload = self._build_snapshot_payload_locked(control)
-            self.sample_buffer.clear()
-
-        self._send_snapshot_payload(payload)
+        if snapshot_payload is not None:
+            self._send_snapshot_payload(snapshot_payload)
 
     def get_buffer_status(self) -> BufferStatusResponse:
         with self._lock:
@@ -241,8 +252,6 @@ class SimulatorService:
         return sensor
 
     def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
-        # 현재 local 통합에서는 10초 원형 샘플 배열이 아니라 averaged legacy payload를 보낸다.
-        # backend가 이 형식을 primary automatic diagnosis contract로 수용한다.
         samples = list(self.sample_buffer)
         latest_sensors = samples[-1]["sensors"]
         window_start = samples[0]["timestamp"]
@@ -281,6 +290,47 @@ class SimulatorService:
             "scenarioTag": control.faultScenarioId,
         }
 
+    def _build_light_telemetry_payload_locked(self, control: ControlCommand, sample: dict[str, Any]) -> dict[str, Any]:
+        sensors = sample["sensors"]
+        return {
+            "vehicleId": control.vehicleId,
+            "speedKmh": int(round(sensors["speedObd"])),
+            "rpm": int(round(sensors["engineRpm"])),
+            "gear": control.gear,
+        }
+
+    def _send_light_telemetry_payload(self, payload: dict[str, Any]) -> None:
+        logger.info(
+            "[SIM] sending Track A light telemetry vehicleId=%s speed=%s rpm=%s gear=%s url=%s",
+            payload["vehicleId"],
+            payload["speedKmh"],
+            payload["rpm"],
+            payload["gear"],
+            self.backend_light_telemetry_url,
+        )
+        try:
+            status_code = self.light_telemetry_sender(payload)
+        except Exception as error:
+            with self._lock:
+                self.last_light_telemetry_status = None
+                self.last_light_telemetry_error = str(error)
+            logger.info(
+                "[SIMULATOR] Track A telemetry send failed vehicleId=%s error=%s",
+                payload["vehicleId"],
+                error,
+            )
+            return
+
+        with self._lock:
+            self.last_light_telemetry_sent_at = datetime.now(timezone.utc).isoformat()
+            self.last_light_telemetry_status = status_code
+            self.last_light_telemetry_error = None
+        logger.info(
+            "[SIM] Track A light telemetry sent vehicleId=%s response_status=%s",
+            payload["vehicleId"],
+            status_code,
+        )
+
     def _send_snapshot_payload(self, payload: dict[str, Any]) -> None:
         logger.info(
             "[SIM] sending automatic Track B window to backend scenarioId=%s sampleCount=%s url=%s",
@@ -317,6 +367,17 @@ class SimulatorService:
         body = json.dumps(payload).encode("utf-8")
         req = request.Request(
             self.backend_sensor_data_url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with request.urlopen(req, timeout=3) as response:
+            return response.status
+
+    def _send_light_telemetry_request(self, payload: dict[str, Any]) -> int:
+        body = json.dumps(payload).encode("utf-8")
+        req = request.Request(
+            self.backend_light_telemetry_url,
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",

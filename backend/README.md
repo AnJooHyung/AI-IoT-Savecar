@@ -32,7 +32,7 @@
 즉, `시나리오 적용`은 **진단 시작 버튼이 아니라 simulator가 이후 어떤 센서값을 만들지 바꾸는 버튼**이다.
 
 ### 2. Track A 흐름
-Track A는 1초마다 들어오는 기본 주행 telemetry다.
+Track A는 simulator가 1초마다 backend로 보내는 기본 주행 telemetry다.
 
 흐름:
 
