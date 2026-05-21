@@ -32,11 +32,18 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Track B automatic diagnosis, legacy simulator payload, and manual diagnosis requests
- * are all orchestrated here and converted into the dashboard websocket contract.
+ * Track B 자동 진단, legacy simulator payload 처리, 수동 진단 요청을 한곳에서 조율한다.
  *
- * <p>Manual diagnosis is intentionally delayed for a fixed collection window so that the
- * frontend can stay in "collecting" state instead of immediately completing.</p>
+ * <p>최종 책임은 세 가지다.</p>
+ *
+ * <ul>
+ *     <li>진단 결과를 만든다.</li>
+ *     <li>dashboard가 기대하는 websocket payload로 변환한다.</li>
+ *     <li>진단 이력 저장과 websocket push를 함께 수행한다.</li>
+ * </ul>
+ *
+ * <p>수동 진단은 frontend가 collecting 상태를 유지할 수 있도록 즉시 완료하지 않고
+ * 일정 시간 지연 후 결과를 publish한다.</p>
  */
 @Service
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
@@ -77,7 +84,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Primary automatic diagnosis path for the simulator snapshot payload.
+     * newer snapshot payload를 사용하는 자동 진단 경로다.
      */
     @Override
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
@@ -90,8 +97,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Current local simulator still sends the averaged legacy Track B payload every 10 seconds.
-     * The backend keeps accepting that payload as the automatic diagnosis contract.
+     * 현재 로컬 simulator가 10초마다 보내는 legacy averaged Track B payload 처리 경로다.
+     *
+     * <p>실제 현장 코드가 완전히 정리되기 전까지는 이 경로를 자동 진단의 주 계약으로 유지한다.</p>
      */
     @Override
     public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
@@ -116,11 +124,10 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Manual diagnosis starts immediately from the API point of view, but the actual diagnosis
-     * result is published after the configured manual collection window.
+     * 수동 진단은 API 응답 자체는 즉시 끝나지만, 실제 진단 결과 publish는 지연 후 수행한다.
      *
-     * <p>This preserves the dashboard's delayed/collecting UX and lets the frontend suppress
-     * automatic results while the user-initiated diagnosis is in progress.</p>
+     * <p>이렇게 해야 dashboard가 collecting / 지연 상태를 유지하면서
+     * 자동 진단 결과보다 사용자의 수동 요청 흐름을 우선 따라갈 수 있다.</p>
      */
     @Override
     public String handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
@@ -133,11 +140,10 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Executes the actual manual diagnosis after the collection window elapses.
+     * 수집 지연 시간이 끝난 뒤 실제 수동 진단을 수행한다.
      *
-     * <p>For now the backend does not pull a dedicated raw 10-second buffer from the simulator.
-     * Instead it evaluates the latest simulator control/driving state after the delay and
-     * publishes that result as the manual diagnosis output.</p>
+     * <p>현재는 simulator의 별도 raw 10초 buffer를 다시 끌어오지 않고,
+     * 지연이 끝난 시점의 latest control / driving state를 기준으로 결과를 만든다.</p>
      */
     private void runManualDiagnosisJob(ManualDiagnosisRequest request, String jobId) {
         var latestControl = simulatorClient.getLatestControl()
@@ -188,8 +194,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Expands the internal diagnosis result into dashboard payload, stores history, and pushes it
-     * through websocket topics used by the current frontend.
+     * 내부 진단 결과를 dashboard 계약으로 확장하고, 이력 저장과 websocket push를 함께 수행한다.
      */
     private DashboardDiagnosisMessage publishDiagnosis(
             LightTelemetryMessage telemetry,
@@ -211,7 +216,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 watchGuidance,
                 context
         );
-        diagnosisHistoryService.save(diagnosisMessage);
+        diagnosisHistoryService.save(diagnosisResult.vehicleId(), diagnosisMessage);
 
         dashboardPushService.pushLightTelemetry(telemetry);
         dashboardPushService.pushDiagnosis(diagnosisMessage);
@@ -222,7 +227,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Adapts the legacy automatic payload into the minimal AI request shape used by GPT enrichment.
+     * legacy 자동 진단 payload를 GPT enrichment에 필요한 최소 AI request 형태로 바꾼다.
      */
     private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
         return new AiDiagnosisRequest(
@@ -238,7 +243,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Stub fallback diagnosis for the current averaged legacy Track B payload.
+     * 현재 legacy Track B payload를 기준으로 만드는 stub 진단 결과다.
+     *
+     * <p>`scenarioTag=NORMAL`이면 NORMAL, 그 외면 WATCH만 반환한다.</p>
      */
     private DiagnosisResult buildLegacyFallbackDiagnosis(LegacyTrackBRequest request) {
         boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
@@ -274,7 +281,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * Converts the newest simulator sample into the Track A websocket telemetry shape.
+     * 최신 simulator sample을 Track A websocket telemetry 형태로 바꾼다.
      */
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);

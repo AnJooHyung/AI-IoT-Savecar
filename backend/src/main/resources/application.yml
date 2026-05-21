@@ -29,6 +29,7 @@ savecar:
     base-url: ${AI_SERVER_BASE_URL:http://100.86.18.56:8200}
     path: ${AI_SERVER_DIAGNOSIS_PATH:/api/diagnosis/evaluate}
     manual-window-seconds: ${SAVECAR_MANUAL_DIAGNOSIS_WINDOW_SECONDS:10}
+    auto-watch-cooldown-seconds: ${SAVECAR_AUTO_WATCH_COOLDOWN_SECONDS:300}
   gpt:
     mode: ${SAVECAR_GPT_MODE:stub}
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}

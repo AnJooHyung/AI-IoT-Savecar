@@ -61,6 +61,8 @@ const initialManualDiagnosis: ManualDiagnosisState = {
   suppressAutoResults: false,
 };
 
+const AUTO_WATCH_HISTORY_COOLDOWN_MS = 5 * 60 * 1000;
+
 const normalizeProbabilities = (candidates: CauseCandidate[]) => {
   const total = candidates.reduce((sum, item) => sum + item.probability, 0);
   if (total === 0) {
@@ -108,6 +110,45 @@ const rebalanceCauses = (
   );
 };
 
+const shouldPersistAutoDiagnosisInHistory = (
+  history: DiagnosisRecordSummary[],
+  diagnosis: DiagnosisRecordDetail,
+) => {
+  if (diagnosis.triggerType !== "AUTO") {
+    return true;
+  }
+
+  const autoHistory = history.filter((item) => item.triggerType === "AUTO");
+  const latestAuto = autoHistory[0];
+
+  if (!latestAuto) {
+    return diagnosis.status === "WATCH";
+  }
+
+  if (latestAuto.status !== diagnosis.status) {
+    return true;
+  }
+
+  if (diagnosis.status === "NORMAL") {
+    return false;
+  }
+
+  const latestAutoWatch = autoHistory.find((item) => item.status === "WATCH");
+  if (!latestAutoWatch) {
+    return true;
+  }
+
+  return (
+    new Date(diagnosis.detectedAt).getTime() - new Date(latestAutoWatch.detectedAt).getTime() >=
+    AUTO_WATCH_HISTORY_COOLDOWN_MS
+  );
+};
+
+const sortByDetectedAtDesc = (history: DiagnosisRecordSummary[]) =>
+  [...history].sort(
+    (left, right) => new Date(right.detectedAt).getTime() - new Date(left.detectedAt).getTime(),
+  );
+
 export const useDashboardStore = create<DashboardStore>((set) => ({
   vehicleStatus: "NORMAL",
   screen: "MAIN_DASHBOARD",
@@ -130,7 +171,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
     })),
   receiveDiagnosis: (diagnosis) =>
     set((state) => {
-      const historyItem = {
+      const historyItem: DiagnosisRecordSummary = {
         diagnosisId: diagnosis.diagnosisId,
         detectedAt: diagnosis.detectedAt,
         reviewed: diagnosis.reviewed,
@@ -145,27 +186,28 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         checklist: diagnosis.checklist,
         solution: diagnosis.solution,
       };
-      const existingHistory = state.diagnosisHistory.filter(
-        (item) => item.diagnosisId !== diagnosis.diagnosisId,
+
+      const shouldPersistInHistory = shouldPersistAutoDiagnosisInHistory(
+        state.diagnosisHistory,
+        diagnosis,
       );
-      const nextHistory = [historyItem, ...existingHistory].sort(
-        (left, right) => new Date(right.detectedAt).getTime() - new Date(left.detectedAt).getTime(),
-      );
+      const nextHistory = shouldPersistInHistory
+        ? sortByDetectedAtDesc([
+            historyItem,
+            ...state.diagnosisHistory.filter((item) => item.diagnosisId !== diagnosis.diagnosisId),
+          ])
+        : state.diagnosisHistory;
+
       const nextPendingCount = nextHistory.filter(
         (item) => item.status === "WATCH" && !item.reviewed,
       ).length;
 
       if (diagnosis.status !== "WATCH") {
         return {
-          activeDiagnosis:
-            state.activeDiagnosis?.diagnosisId === diagnosis.diagnosisId
-              ? diagnosis
-              : state.activeDiagnosis,
+          activeDiagnosis: diagnosis,
           diagnosisHistory: nextHistory,
           pendingCount: nextPendingCount,
-          // 상단 상태 표시는 "가장 최근 진단 결과"를 우선 따르고,
-          // 과거 미확인 WATCH 건수는 pendingCount 카드로만 분리해서 보여준다.
-          vehicleStatus: "NORMAL",
+          vehicleStatus: "NORMAL" as const,
         };
       }
 

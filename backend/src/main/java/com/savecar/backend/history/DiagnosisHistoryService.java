@@ -9,7 +9,13 @@ import java.util.Optional;
  */
 public interface DiagnosisHistoryService {
 
-    DashboardDiagnosisMessage save(DashboardDiagnosisMessage diagnosisMessage);
+    /**
+     * vehicle 단위 저장 정책을 적용해 진단 이력을 저장한다.
+     *
+     * <p>현재는 자동 진단과 수동 진단의 저장 정책이 다르므로
+     * vehicleId를 함께 받아 같은 차량의 자동 진단 흐름을 추적한다.</p>
+     */
+    DashboardDiagnosisMessage save(String vehicleId, DashboardDiagnosisMessage diagnosisMessage);
 
     List<DashboardDiagnosisMessage> findAll();
 

@@ -5,13 +5,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 이전 skeleton 구현을 기록용으로 남겨 둔 no-op 저장소다.
- * 실제 bean으로 등록하지는 않으며, 메모리 저장소 도입 전 구조 참고용 역할만 한다.
+ * 예전 skeleton 구조를 위한 no-op 저장소다.
+ *
+ * <p>실제 bean으로 등록되지는 않지만, 진단 이력 저장 계층의 기본 형태를 보여주기 위해 남겨둔다.</p>
  */
 public class NoOpDiagnosisHistoryService implements DiagnosisHistoryService {
 
     @Override
-    public DashboardDiagnosisMessage save(DashboardDiagnosisMessage diagnosisMessage) {
+    public DashboardDiagnosisMessage save(String vehicleId, DashboardDiagnosisMessage diagnosisMessage) {
         return diagnosisMessage;
     }
 

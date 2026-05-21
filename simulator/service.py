@@ -101,7 +101,7 @@ class SimulatorService:
             rpm=int(round(sensors["engineRpm"])),
             gear=self.latest_control.gear,
         )
-        logger.info(
+        logger.debug(
             "[SIMULATOR] driving-state returned vehicleId=%s faultScenarioId=%s gear=%s km=%s speed=%s rpm=%s",
             result.vehicleId,
             self.latest_control.faultScenarioId,
@@ -142,7 +142,7 @@ class SimulatorService:
                 self.sample_buffer.append(sample)
                 self.last_buffer_scenario_id = control.faultScenarioId
                 sample_count = len(self.sample_buffer)
-                logger.info(
+                logger.debug(
                     "[SIMULATOR] sample buffered faultScenarioId=%s gear=%s count=%s/%s speed=%s rpm=%s",
                     control.faultScenarioId,
                     control.gear,
@@ -208,7 +208,7 @@ class SimulatorService:
             sensor.throttle_position = 0.0
             sensor.accelerator_pedal_position_d = 0.0
             sensor.engine_load = min(sensor.engine_load, 8.0)
-            logger.info("[SIMULATOR] sample generated gear=P speed=0 rpm=850")
+            logger.debug("[SIMULATOR] sample generated gear=P speed=0 rpm=850")
             return sensor
 
         if control.gear == "N":
@@ -300,7 +300,7 @@ class SimulatorService:
         }
 
     def _send_light_telemetry_payload(self, payload: dict[str, Any]) -> None:
-        logger.info(
+        logger.debug(
             "[SIM] sending Track A light telemetry vehicleId=%s speed=%s rpm=%s gear=%s url=%s",
             payload["vehicleId"],
             payload["speedKmh"],
@@ -314,7 +314,7 @@ class SimulatorService:
             with self._lock:
                 self.last_light_telemetry_status = None
                 self.last_light_telemetry_error = str(error)
-            logger.info(
+            logger.warning(
                 "[SIMULATOR] Track A telemetry send failed vehicleId=%s error=%s",
                 payload["vehicleId"],
                 error,
@@ -325,7 +325,7 @@ class SimulatorService:
             self.last_light_telemetry_sent_at = datetime.now(timezone.utc).isoformat()
             self.last_light_telemetry_status = status_code
             self.last_light_telemetry_error = None
-        logger.info(
+        logger.debug(
             "[SIM] Track A light telemetry sent vehicleId=%s response_status=%s",
             payload["vehicleId"],
             status_code,
@@ -344,7 +344,7 @@ class SimulatorService:
             with self._lock:
                 self.last_send_status = None
                 self.last_send_error = str(error)
-            logger.info(
+            logger.warning(
                 "[SIMULATOR] window send failed scenarioId=%s error=%s",
                 payload["scenarioTag"],
                 error,

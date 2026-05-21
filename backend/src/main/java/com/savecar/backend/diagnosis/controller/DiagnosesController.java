@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * dashboard 최신 계약이 요구하는 진단 이력/상세/review/수동 진단 API를 제공하는 controller다.
+ * dashboard가 요구하는 진단 이력, 상세, review, 수동 진단 시작 API를 제공한다.
  */
 @RestController
 @RequestMapping(ApiPaths.DIAGNOSES_BASE)
@@ -33,11 +33,17 @@ public class DiagnosesController {
         this.diagnosisOrchestrationService = diagnosisOrchestrationService;
     }
 
+    /**
+     * dashboard의 진단 이력 화면에서 사용하는 최신순 목록 조회다.
+     */
     @GetMapping
     public List<DashboardDiagnosisMessage> listDiagnoses() {
         return diagnosisHistoryService.findAll();
     }
 
+    /**
+     * 특정 진단 1건의 상세 정보를 조회한다.
+     */
     @GetMapping("/{diagnosisId}")
     public ResponseEntity<DashboardDiagnosisMessage> getDiagnosis(@PathVariable String diagnosisId) {
         return diagnosisHistoryService.findByDiagnosisId(diagnosisId)
@@ -45,6 +51,9 @@ public class DiagnosesController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * 사용자가 해당 진단을 확인 완료했음을 표시한다.
+     */
     @PostMapping("/{diagnosisId}" + ApiPaths.DIAGNOSES_REVIEW)
     public ResponseEntity<DashboardDiagnosisMessage> markReviewed(@PathVariable String diagnosisId) {
         return diagnosisHistoryService.markReviewed(diagnosisId)
@@ -52,11 +61,20 @@ public class DiagnosesController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /**
+     * 아직 확인되지 않은 WATCH 진단 개수를 반환한다.
+     */
     @GetMapping(ApiPaths.DIAGNOSES_PENDING_COUNT)
     public PendingDiagnosisCountResponse getPendingCount() {
         return new PendingDiagnosisCountResponse(diagnosisHistoryService.countPendingWatch());
     }
 
+    /**
+     * dashboard나 scenario-control이 수동 진단을 시작할 때 호출하는 endpoint다.
+     *
+     * <p>현재는 고정 vehicleId를 사용하지만, 응답은 즉시 `jobId + STARTED`를 돌려주고
+     * 실제 진단 결과는 지연 후 websocket으로 push한다.</p>
+     */
     @PostMapping(ApiPaths.DIAGNOSES_MANUAL)
     public ManualDiagnosisJobResponse startManualDiagnosis() {
         String jobId = diagnosisOrchestrationService.handleManualDiagnosisRequest(
