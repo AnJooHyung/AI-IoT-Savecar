@@ -2,12 +2,15 @@ package com.savecar.backend.diagnosis.controller;
 
 import com.savecar.backend.common.ApiPaths;
 import com.savecar.backend.diagnosis.DiagnosisOrchestrationService;
+import com.savecar.backend.diagnosis.ManualDiagnosisStartRejectedException;
 import com.savecar.backend.diagnosis.dto.ManualDiagnosisJobResponse;
 import com.savecar.backend.diagnosis.dto.PendingDiagnosisCountResponse;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -76,10 +79,14 @@ public class DiagnosesController {
      * 실제 진단 결과는 지연 후 websocket으로 push한다.</p>
      */
     @PostMapping(ApiPaths.DIAGNOSES_MANUAL)
-    public ManualDiagnosisJobResponse startManualDiagnosis() {
-        String jobId = diagnosisOrchestrationService.handleManualDiagnosisRequest(
-                new ManualDiagnosisRequest("DIESEL-001", "dashboard", "manual-start")
-        );
-        return new ManualDiagnosisJobResponse(jobId, "STARTED");
+    public ResponseEntity<?> startManualDiagnosis() {
+        try {
+            String jobId = diagnosisOrchestrationService.handleManualDiagnosisRequest(
+                    new ManualDiagnosisRequest("DIESEL-001", "dashboard", "manual-start")
+            );
+            return ResponseEntity.ok(new ManualDiagnosisJobResponse(jobId, "STARTED"));
+        } catch (ManualDiagnosisStartRejectedException ex) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+        }
     }
 }

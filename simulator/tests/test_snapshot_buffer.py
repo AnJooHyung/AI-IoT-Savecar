@@ -151,6 +151,41 @@ def test_snapshot_payload_is_built_after_ten_samples():
     assert payload["nodeSignals"]["engineRpm"] > 0
     assert service.get_buffer_status().sampleCount == 0
     assert service.last_send_status == 200
+    assert service.last_completed_driving_window is not None
+    assert service.last_completed_driving_window["windowEnd"] == payload["windowEnd"]
+    assert service.last_completed_driving_window_gear == "D"
+
+
+def test_last_completed_window_is_retained_after_switching_to_park():
+    service = build_service()
+
+    for _ in range(10):
+        service.sampling_tick()
+
+    window_end = service.last_completed_driving_window["windowEnd"]
+
+    service.apply_control(
+        ControlCommand(
+            vehicleId="DIESEL-001",
+            gear="P",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
+            scenarioId="SMELL_EXHAUST",
+            scenarioLabel="DPF 留됲옒",
+            scenarioActive=True,
+            throttle=0,
+            brake=100,
+        )
+    )
+    service.sampling_tick()
+
+    latest_window = service.get_latest_diagnosis_window()
+    assert latest_window.available is True
+    assert latest_window.window is not None
+    assert latest_window.window.windowEnd == window_end
+    assert latest_window.gearAtCapture == "D"
 
 
 def test_light_telemetry_is_sent_every_tick():

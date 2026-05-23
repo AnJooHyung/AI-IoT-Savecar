@@ -12,6 +12,7 @@ from simulator.app_types import (
     BufferStatusResponse,
     ControlAcceptedResponse,
     ControlCommand,
+    DiagnosisWindowResponse,
     DrivingStateResponse,
 )
 from simulator.dataset_loader import DatasetLoader
@@ -50,6 +51,9 @@ class SimulatorService:
     last_light_telemetry_status: int | None = None
     last_light_telemetry_error: str | None = None
     last_buffer_scenario_id: str | None = None
+    last_completed_driving_window: dict[str, Any] | None = None
+    last_completed_driving_window_captured_at: str | None = None
+    last_completed_driving_window_gear: str | None = None
     snapshot_sender: SnapshotSender | None = None
     light_telemetry_sender: LightTelemetrySender | None = None
     _lock: Lock = field(default_factory=Lock, repr=False)
@@ -154,6 +158,9 @@ class SimulatorService:
 
                 if sample_count >= self.snapshot_window_sec:
                     snapshot_payload = self._build_snapshot_payload_locked(control)
+                    self.last_completed_driving_window = snapshot_payload
+                    self.last_completed_driving_window_captured_at = snapshot_payload["windowEnd"]
+                    self.last_completed_driving_window_gear = control.gear
                     self.sample_buffer.clear()
 
         self._send_light_telemetry_payload(light_telemetry_payload)
@@ -177,6 +184,23 @@ class SimulatorService:
                 lastSnapshotSentAt=self.last_snapshot_sent_at,
                 lastSendStatus=self.last_send_status,
                 lastSendError=self.last_send_error,
+            )
+
+    def get_latest_diagnosis_window(self) -> DiagnosisWindowResponse:
+        with self._lock:
+            if self.last_completed_driving_window is None:
+                return DiagnosisWindowResponse(
+                    available=False,
+                    window=None,
+                    capturedAt=None,
+                    gearAtCapture=None,
+                )
+
+            return DiagnosisWindowResponse(
+                available=True,
+                window=self.last_completed_driving_window,
+                capturedAt=self.last_completed_driving_window_captured_at,
+                gearAtCapture=self.last_completed_driving_window_gear,
             )
 
     def _build_sample_locked(self, control: ControlCommand, offset_sec: int) -> dict[str, Any]:

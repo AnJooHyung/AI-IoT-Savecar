@@ -37,7 +37,18 @@ const buildApiUrl = (path: string) => `${apiBaseUrl}${path}`;
 
 const toJson = async <T>(response: Response): Promise<T> => {
   if (!response.ok) {
-    throw new Error(`API request failed with status ${response.status}`);
+    let message = `API request failed with status ${response.status}`;
+
+    try {
+      const errorBody = (await response.json()) as { message?: string };
+      if (errorBody.message) {
+        message = errorBody.message;
+      }
+    } catch {
+      // fall back to the default status-based message
+    }
+
+    throw new Error(message);
   }
 
   return (await response.json()) as T;

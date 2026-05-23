@@ -13,6 +13,9 @@ import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
 import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
+import com.savecar.backend.simulator.dto.SimulatorDiagnosisWindow;
+import com.savecar.backend.simulator.dto.SimulatorDrivingState;
+import com.savecar.backend.simulator.dto.SimulatorLatestControl;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotSample;
 import com.savecar.backend.telemetry.dto.LightTelemetryMessage;
@@ -32,21 +35,16 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Track B 자동 진단, legacy simulator payload 처리, 수동 진단 요청을 한곳에서 조율한다.
+ * Track B 자동 진단, legacy simulator payload 처리, 수동 진단 요청을 하나로 묶는 조정 서비스다.
  *
- * <p>최종 책임은 세 가지다.</p>
- *
- * <ul>
- *     <li>진단 결과를 만든다.</li>
- *     <li>dashboard가 기대하는 websocket payload로 변환한다.</li>
- *     <li>진단 이력 저장과 websocket push를 함께 수행한다.</li>
- * </ul>
- *
- * <p>수동 진단은 frontend가 collecting 상태를 유지할 수 있도록 즉시 완료하지 않고
- * 일정 시간 지연 후 결과를 publish한다.</p>
+ * <p>수동 진단은 더 이상 현재 상태만 보고 즉석 생성하지 않는다. 항상 실제 주행 10초 window를
+ * 사용하며, D/N/R에서는 요청 이후 완성되는 최신 window를, P에서는 직전에 완성된 마지막 유효
+ * 주행 window를 재사용한다.</p>
  */
 @Service
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
+
+    private static final String MANUAL_DIAGNOSIS_REJECTED_MESSAGE = "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다.";
 
     private final DiagnosisClient diagnosisClient;
     private final GptEnrichmentService gptEnrichmentService;
@@ -58,6 +56,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private final DiagnosisHistoryService diagnosisHistoryService;
     private final TaskScheduler taskScheduler;
     private final long manualWindowSeconds;
+    private final long manualPinnedWindowMaxAgeSeconds;
 
     public DefaultDiagnosisOrchestrationService(
             DiagnosisClient diagnosisClient,
@@ -69,7 +68,8 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
             TaskScheduler taskScheduler,
-            @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds
+            @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
+            @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
         this.diagnosisClient = diagnosisClient;
         this.gptEnrichmentService = gptEnrichmentService;
@@ -81,6 +81,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.diagnosisHistoryService = diagnosisHistoryService;
         this.taskScheduler = taskScheduler;
         this.manualWindowSeconds = manualWindowSeconds;
+        this.manualPinnedWindowMaxAgeSeconds = manualPinnedWindowMaxAgeSeconds;
     }
 
     /**
@@ -97,19 +98,17 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * 현재 로컬 simulator가 10초마다 보내는 legacy averaged Track B payload 처리 경로다.
-     *
-     * <p>실제 현장 코드가 완전히 정리되기 전까지는 이 경로를 자동 진단의 주 계약으로 유지한다.</p>
+     * 현재 simulator가 10초마다 보내는 legacy averaged Track B payload 처리 경로다.
      */
     @Override
     public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
-        DiagnosisResult diagnosisResult = buildLegacyFallbackDiagnosis(request);
+        DiagnosisResult diagnosisResult = buildLegacyWindowDiagnosis(request);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
                 toLegacyAiDiagnosisRequest(request)
         );
         String gear = simulatorClient.getDrivingState()
-                .map(com.savecar.backend.simulator.dto.SimulatorDrivingState::gear)
+                .map(SimulatorDrivingState::gear)
                 .orElse("D");
         LightTelemetryMessage telemetry = new LightTelemetryMessage(
                 request.vehicleId(),
@@ -124,73 +123,175 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * 수동 진단은 API 응답 자체는 즉시 끝나지만, 실제 진단 결과 publish는 지연 후 수행한다.
-     *
-     * <p>이렇게 해야 dashboard가 collecting / 지연 상태를 유지하면서
-     * 자동 진단 결과보다 사용자의 수동 요청 흐름을 우선 따라갈 수 있다.</p>
+     * 수동 진단은 jobId를 즉시 발급하되, 실제 결과는 주행 10초 window가 준비된 뒤 publish한다.
      */
     @Override
     public String handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
+        SimulatorLatestControl latestControl = simulatorClient.getLatestControl()
+                .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
+
+        Instant requestedAt = Instant.now();
         String jobId = UUID.randomUUID().toString();
+        ManualDiagnosisJobContext context = buildManualDiagnosisJobContext(request, latestControl, jobId, requestedAt);
+
         taskScheduler.schedule(
-                () -> runManualDiagnosisJob(request, jobId),
-                Instant.now().plusSeconds(manualWindowSeconds)
+                () -> runManualDiagnosisJob(context),
+                requestedAt.plusSeconds(manualWindowSeconds)
         );
         return jobId;
     }
 
     /**
-     * 수집 지연 시간이 끝난 뒤 실제 수동 진단을 수행한다.
-     *
-     * <p>현재는 simulator의 별도 raw 10초 buffer를 다시 끌어오지 않고,
-     * 지연이 끝난 시점의 latest control / driving state를 기준으로 결과를 만든다.</p>
+     * D/N/R에서는 요청 이후 완성된 최신 window를, P에서는 시작 시점에 고정한 마지막 유효 window를 사용한다.
      */
-    private void runManualDiagnosisJob(ManualDiagnosisRequest request, String jobId) {
-        var latestControl = simulatorClient.getLatestControl()
-                .orElseThrow(() -> new IllegalStateException("Simulator latest control is unavailable."));
-        var drivingState = simulatorClient.getDrivingState()
-                .orElseThrow(() -> new IllegalStateException("Simulator driving state is unavailable."));
-        boolean watch = latestControl.scenarioActive() && !"NORMAL".equalsIgnoreCase(latestControl.scenarioId());
+    private ManualDiagnosisJobContext buildManualDiagnosisJobContext(
+            ManualDiagnosisRequest request,
+            SimulatorLatestControl latestControl,
+            String jobId,
+            Instant requestedAt
+    ) {
+        if ("P".equals(latestControl.gear())) {
+            LegacyTrackBRequest pinnedWindow = simulatorClient.getLatestDiagnosisWindow()
+                    .flatMap(window -> validatePinnedWindow(window, request.vehicleId(), latestControl.faultScenarioId(), requestedAt))
+                    .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
 
-        DiagnosisResult diagnosisResult = new DiagnosisResult(
+            return new ManualDiagnosisJobContext(
+                    jobId,
+                    request.vehicleId(),
+                    requestedAt,
+                    latestControl.gear(),
+                    latestControl.faultScenarioId(),
+                    ManualWindowMode.PINNED_LAST_WINDOW,
+                    pinnedWindow
+            );
+        }
+
+        return new ManualDiagnosisJobContext(
+                jobId,
                 request.vehicleId(),
-                Instant.now(),
+                requestedAt,
+                latestControl.gear(),
+                latestControl.faultScenarioId(),
+                ManualWindowMode.LIVE_WINDOW,
+                null
+        );
+    }
+
+    /**
+     * 수집 지연 이후 실제 수동 진단을 수행한다. LIVE mode는 요청 이후 새로 완성된 window가 필요하고,
+     * PINNED mode는 시작 시점에 고정한 마지막 유효 주행 window를 재사용한다.
+     */
+    private void runManualDiagnosisJob(ManualDiagnosisJobContext context) {
+        LegacyTrackBRequest diagnosisWindow = switch (context.mode()) {
+            case PINNED_LAST_WINDOW -> context.pinnedWindow();
+            case LIVE_WINDOW -> resolveLiveDiagnosisWindow(context).orElse(null);
+        };
+
+        if (diagnosisWindow == null) {
+            return;
+        }
+
+        DiagnosisResult diagnosisResult = buildLegacyWindowDiagnosis(diagnosisWindow);
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
+                diagnosisResult,
+                toLegacyAiDiagnosisRequest(diagnosisWindow)
+        );
+        LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
+
+        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
+    }
+
+    private Optional<LegacyTrackBRequest> validatePinnedWindow(
+            SimulatorDiagnosisWindow latestDiagnosisWindow,
+            String vehicleId,
+            String expectedScenarioTag,
+            Instant requestedAt
+    ) {
+        if (!latestDiagnosisWindow.available() || latestDiagnosisWindow.window() == null || latestDiagnosisWindow.capturedAt() == null) {
+            return Optional.empty();
+        }
+
+        LegacyTrackBRequest window = latestDiagnosisWindow.window();
+        if (!vehicleId.equals(window.vehicleId())) {
+            return Optional.empty();
+        }
+        if (!expectedScenarioTag.equalsIgnoreCase(window.scenarioTag())) {
+            return Optional.empty();
+        }
+        if (window.windowEnd().toInstant().isBefore(requestedAt.minusSeconds(manualPinnedWindowMaxAgeSeconds))) {
+            return Optional.empty();
+        }
+
+        return Optional.of(window);
+    }
+
+    private Optional<LegacyTrackBRequest> resolveLiveDiagnosisWindow(ManualDiagnosisJobContext context) {
+        return simulatorClient.getLatestDiagnosisWindow()
+                .map(SimulatorDiagnosisWindow::window)
+                .filter(window -> window != null)
+                .filter(window -> context.vehicleId().equals(window.vehicleId()))
+                .filter(window -> context.requestedFaultScenarioId().equalsIgnoreCase(window.scenarioTag()))
+                .filter(window -> !window.windowEnd().toInstant().isBefore(context.requestedAt()));
+    }
+
+    /**
+     * 수동 진단도 자동 진단과 같은 legacy 10초 window를 기준으로 diagnosis를 생성한다.
+     */
+    private DiagnosisResult buildLegacyWindowDiagnosis(LegacyTrackBRequest request) {
+        boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
+
+        return new DiagnosisResult(
+                request.vehicleId(),
+                request.windowEnd().toInstant(),
                 watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
                 watch ? 0.74 : 0.04,
                 watch ? 0.24 : 0.0,
                 watch ? List.of(new CauseCandidate(
-                        latestControl.scenarioId().toLowerCase(Locale.ROOT).replace('_', '-'),
-                        latestControl.scenarioLabel(),
+                        request.scenarioTag().toLowerCase(Locale.ROOT).replace('_', '-'),
+                        request.scenarioTag(),
                         0.78
                 )) : List.of(),
                 watch ? 0.78 : 0.97,
-                List.of()
-        );
-
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
-                diagnosisResult,
-                new AiDiagnosisRequest(
-                        request.vehicleId(),
-                        OffsetDateTime.now(),
-                        "SIMULATOR_MANUAL_REQUEST",
-                        latestControl.scenarioId(),
-                        latestControl.scenarioActive(),
-                        (int) manualWindowSeconds,
-                        1,
-                        List.of()
+                List.of(
+                        new EvidenceItem("egrError", request.ecuSignals().egrError(), 2.0, request.ecuSignals().egrError() - 2.0),
+                        new EvidenceItem(
+                                "dpfBank1DeltaPressure",
+                                request.ecuSignals().dpfBank1DeltaPressure(),
+                                1.2,
+                                request.ecuSignals().dpfBank1DeltaPressure() - 1.2
+                        ),
+                        new EvidenceItem(
+                                "exhaustPressureBank1",
+                                request.ecuSignals().exhaustPressureBank1(),
+                                1.5,
+                                request.ecuSignals().exhaustPressureBank1() - 1.5
+                        )
                 )
         );
+    }
 
-        LightTelemetryMessage telemetry = new LightTelemetryMessage(
-                request.vehicleId(),
-                drivingState.speed(),
-                drivingState.speed(),
-                drivingState.rpm(),
-                drivingState.gear(),
-                Instant.now()
+    private LightTelemetryMessage buildManualTelemetry(LegacyTrackBRequest window, String requestedGear) {
+        Optional<SimulatorDrivingState> drivingState = simulatorClient.getDrivingState();
+        if (drivingState.isPresent()) {
+            SimulatorDrivingState current = drivingState.get();
+            return new LightTelemetryMessage(
+                    window.vehicleId(),
+                    current.speed(),
+                    current.speed(),
+                    current.rpm(),
+                    current.gear(),
+                    Instant.now()
+            );
+        }
+
+        return new LightTelemetryMessage(
+                window.vehicleId(),
+                window.nodeSignals().speedObd().intValue(),
+                window.nodeSignals().speedObd().intValue(),
+                window.nodeSignals().engineRpm().intValue(),
+                requestedGear,
+                window.windowEnd().toInstant()
         );
-
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, jobId);
     }
 
     /**
@@ -227,7 +328,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     }
 
     /**
-     * legacy 자동 진단 payload를 GPT enrichment에 필요한 최소 AI request 형태로 바꾼다.
+     * legacy payload를 GPT enrichment용 최소 AI request 형태로 변환한다.
      */
     private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
         return new AiDiagnosisRequest(
@@ -239,44 +340,6 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 10,
                 1,
                 List.of()
-        );
-    }
-
-    /**
-     * 현재 legacy Track B payload를 기준으로 만드는 stub 진단 결과다.
-     *
-     * <p>`scenarioTag=NORMAL`이면 NORMAL, 그 외면 WATCH만 반환한다.</p>
-     */
-    private DiagnosisResult buildLegacyFallbackDiagnosis(LegacyTrackBRequest request) {
-        boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
-
-        return new DiagnosisResult(
-                request.vehicleId(),
-                request.windowEnd().toInstant(),
-                watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
-                watch ? 0.74 : 0.04,
-                watch ? 0.24 : 0.0,
-                watch ? List.of(new CauseCandidate(
-                        request.scenarioTag().toLowerCase(Locale.ROOT).replace('_', '-'),
-                        request.scenarioTag(),
-                        0.78
-                )) : List.of(),
-                watch ? 0.78 : 0.97,
-                List.of(
-                        new EvidenceItem("egrError", request.ecuSignals().egrError(), 2.0, request.ecuSignals().egrError() - 2.0),
-                        new EvidenceItem(
-                                "dpfBank1DeltaPressure",
-                                request.ecuSignals().dpfBank1DeltaPressure(),
-                                1.2,
-                                request.ecuSignals().dpfBank1DeltaPressure() - 1.2
-                        ),
-                        new EvidenceItem(
-                                "exhaustPressureBank1",
-                                request.ecuSignals().exhaustPressureBank1(),
-                                1.5,
-                                request.ecuSignals().exhaustPressureBank1() - 1.5
-                        )
-                )
         );
     }
 
@@ -293,5 +356,21 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 sample.driving().gear(),
                 request.timestamp().toInstant()
         );
+    }
+
+    private enum ManualWindowMode {
+        LIVE_WINDOW,
+        PINNED_LAST_WINDOW
+    }
+
+    private record ManualDiagnosisJobContext(
+            String jobId,
+            String vehicleId,
+            Instant requestedAt,
+            String requestedGear,
+            String requestedFaultScenarioId,
+            ManualWindowMode mode,
+            LegacyTrackBRequest pinnedWindow
+    ) {
     }
 }

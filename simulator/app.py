@@ -11,6 +11,7 @@ from simulator.app_types import (
     BufferStatusResponse,
     ControlAcceptedResponse,
     ControlCommand,
+    DiagnosisWindowResponse,
     DrivingStateResponse,
     HealthResponse,
 )
@@ -123,3 +124,8 @@ def get_driving_state() -> DrivingStateResponse:
 @app.get("/simulator/buffer-status", response_model=BufferStatusResponse)
 def get_buffer_status() -> BufferStatusResponse:
     return service.get_buffer_status()
+
+
+@app.get("/simulator/diagnosis-window/latest", response_model=DiagnosisWindowResponse)
+def get_latest_diagnosis_window() -> DiagnosisWindowResponse:
+    return service.get_latest_diagnosis_window()
