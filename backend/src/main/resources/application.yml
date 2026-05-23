@@ -16,7 +16,7 @@ savecar:
     topic: /topic
     application-prefix: /app
   simulator:
-    base-url: ${SIMULATOR_BASE_URL:http://127.0.0.1:8000}
+    base-url: ${SIMULATOR_BASE_URL:http://100.86.18.56:8000}
     auto-window-path: ${SIMULATOR_TRACK_B_AUTO_PUSH_PATH:/sensor/data}
     manual-window-request-path: ${SIMULATOR_TRACK_B_MANUAL_REQUEST_PATH:/api/diagnosis/track-b/request}
     console-relay-path: ${SIMULATOR_CONSOLE_EVENT_PATH:/api/console/events}

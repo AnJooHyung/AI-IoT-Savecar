@@ -48,8 +48,8 @@ export const MainDashboardScreen = ({
                 </h2>
               </div>
               <p className="text-sm leading-7 text-zinc-300">
-                최근 ECU 데이터를 수집해 AI 진단을 진행하고 있습니다. 결과가 준비되면
-                현재 화면에서 바로 안내합니다.
+                최근 ECU 데이터를 수집해 AI 진단을 진행하고 있습니다. 결과가 준비되면 현재
+                화면에서 바로 안내됩니다.
               </p>
               <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.06] p-5">
                 <div className="flex items-center gap-3">
@@ -63,7 +63,7 @@ export const MainDashboardScreen = ({
                         : "수동 진단 결과를 기다리는 중입니다."}
                     </p>
                     <p className="mt-1 text-xs text-zinc-500">
-                      예상 소요 시간은 약 10초입니다. 진행 중에는 중복 요청을 막습니다.
+                      예상 소요 시간은 약 10초입니다. 진행 중에는 중복 요청이 제한됩니다.
                     </p>
                   </div>
                 </div>
@@ -82,7 +82,7 @@ export const MainDashboardScreen = ({
               <p className="text-sm leading-7 text-zinc-300">
                 {hasPending
                   ? "최근 진단 내역 중 아직 확인하지 않은 WATCH 알림이 남아 있습니다."
-                  : "최근 주행 데이터에서 특이 이상이 감지되지 않았습니다."}
+                  : "최근 주행 데이터에서는 특이 이상이 감지되지 않았습니다."}
               </p>
               <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-5">
                 <div className="flex items-center gap-3">

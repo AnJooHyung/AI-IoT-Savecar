@@ -26,7 +26,7 @@ type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
 const SIMULATOR_BASE_URL = (
-  import.meta.env.VITE_SIMULATOR_BASE_URL || 'http://127.0.0.1:8000'
+  import.meta.env.VITE_SIMULATOR_BASE_URL || 'http://100.86.18.56:8000'
 ).replace(/\/$/, '')
 const REQUEST_TIMEOUT_MS = 5000
 

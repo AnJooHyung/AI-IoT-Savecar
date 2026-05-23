@@ -22,7 +22,7 @@ export const ResultGuideScreen = ({
     <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
       <p className="text-sm tracking-[0.12em] text-amber-100">
         {diagnosis.status === "NORMAL"
-          ? `${diagnosis.status} | ${diagnosis.title} | 차량 상태가 정상 상태입니다. 평소처럼 주행해도 무방합니다.`
+          ? `${diagnosis.status} | ${diagnosis.title} | 차량 상태가 정상 범위입니다. 평소처럼 주행해도 무방합니다.`
           : `${diagnosis.status} | ${diagnosis.title} 이상 가능성 ${diagnosis.anomalyProbability}%`}
       </p>
     </div>
@@ -43,7 +43,7 @@ export const ResultGuideScreen = ({
           </div>
           <div className="rounded-[24px] border border-emerald-100/10 bg-emerald-100/[0.05] p-5">
             <p className="text-base leading-7 text-zinc-200">
-              차량 상태가 정상 상태입니다. 평소처럼 주행해도 무방합니다.
+              차량 상태가 정상 범위입니다. 평소처럼 주행해도 무방합니다.
             </p>
             <p className="mt-3 text-sm leading-6 text-zinc-400">
               최근 진단 기준으로 특이 이상은 확인되지 않았습니다. 동일한 증상이 반복되면

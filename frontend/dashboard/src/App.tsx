@@ -108,7 +108,7 @@ function App() {
       if (preloadedDiagnosis) {
         completeManualDiagnosis();
         if (preloadedDiagnosis.status === "NORMAL") {
-          setNotice("?섎룞 吏꾨떒 寃곌낵 李⑤웾 ?곹깭???뺤긽?낅땲??");
+          setNotice("수동 진단 결과 차량 상태는 정상입니다.");
         }
         window.setTimeout(() => clearManualDiagnosis(), 0);
       }
@@ -394,16 +394,12 @@ function App() {
     dismissWatch,
     closeHistory,
     historyLoading,
-    handleProceedToSelfCheck,
     manualDiagnosis,
     openDiagnosisHistory,
     openHistoryDiagnosisDetail,
-    handleShowResult,
-    handleRequestManualDiagnosis,
     pendingCount,
     resetToMain,
     screen,
-    setActiveDiagnosis,
     selectedHistoryDiagnosis,
     selectedHistoryDiagnosisId,
     telemetry,

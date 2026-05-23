@@ -1,5 +1,14 @@
 # Backend
 
+## Shared Dev Defaults
+- simulator default base URL: `http://100.86.18.56:8000`
+- dashboard/backend default base URL: `http://100.86.18.56:8080`
+
+## Manual Diagnosis Note
+- In `P`, manual diagnosis now reuses the last valid completed 10-second driving window.
+- The current UI-selected fault scenario does not have to match that pinned window.
+- The result is based on the last actual driving data, not on the newly selected scenario alone.
+
 ## 개요
 `backend`는 Savecar에서 `simulator`, `dashboard`, 이후 `ai-server`와 GPT API 사이를 연결하는 Spring Boot 서비스다.
 

@@ -11,7 +11,7 @@ const useMock = import.meta.env.VITE_USE_MOCK === "true";
 const apiBaseUrl = (
   import.meta.env.VITE_BACKEND_BASE_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8080"
+  "http://100.86.18.56:8080"
 ).replace(/\/$/, "");
 
 let mockHistory: DiagnosisRecordDetail[] = [];

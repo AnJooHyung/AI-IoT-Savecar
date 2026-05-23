@@ -127,6 +127,42 @@ class DefaultDiagnosisOrchestrationServiceTest {
     }
 
     @Test
+    void startsManualDiagnosisInParkEvenWhenPinnedWindowScenarioDiffersFromCurrentSelection() {
+        DefaultDiagnosisOrchestrationService service = newService();
+        ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+        OffsetDateTime recentStart = OffsetDateTime.now().minusSeconds(10);
+
+        when(simulatorClient.getLatestControl()).thenReturn(Optional.of(
+                new SimulatorLatestControl("DIESEL-001", "P", "DPF_BLOCKAGE", "SMELL_EXHAUST", "DPF 막힘", true, 0, 100)
+        ));
+        when(simulatorClient.getLatestDiagnosisWindow()).thenReturn(Optional.of(
+                new SimulatorDiagnosisWindow(
+                        true,
+                        buildWindow("DIESEL-001", "NORMAL", recentStart),
+                        recentStart.plusSeconds(10),
+                        "D"
+                )
+        ));
+        when(taskScheduler.schedule(runnableCaptor.capture(), any(Instant.class))).thenReturn(null);
+        when(simulatorClient.getDrivingState()).thenReturn(Optional.of(new SimulatorDrivingState(18420.7, 0, 850, "P")));
+        when(gptEnrichmentService.enrichIfWatch(any(), any())).thenReturn(Optional.empty());
+        when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
+                .thenReturn(message("diag-manual-normal", DiagnosisTriggerType.MANUAL, "job-1", "정상 주행 상태"));
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
+                .thenReturn(new DashboardCompatibilityMessage(null, null, null));
+        when(diagnosisHistoryService.save(eq("DIESEL-001"), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
+
+        String jobId = service.handleManualDiagnosisRequest(new ManualDiagnosisRequest("DIESEL-001", "dashboard", "manual-start"));
+
+        assertNotNull(jobId);
+        runnableCaptor.getValue().run();
+
+        verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisHistoryService).save(eq("DIESEL-001"), any());
+    }
+
+    @Test
     void rejectsManualDiagnosisInParkWhenPinnedWindowIsUnavailable() {
         DefaultDiagnosisOrchestrationService service = newService();
 

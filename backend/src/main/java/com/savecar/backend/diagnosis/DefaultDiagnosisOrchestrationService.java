@@ -144,6 +144,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     /**
      * D/N/R에서는 요청 이후 완성된 최신 window를, P에서는 시작 시점에 고정한 마지막 유효 window를 사용한다.
      */
+    // In P, reuse the last actual driving window even if the current UI-selected
+    // fault scenario changed after parking. The manual diagnosis must describe the
+    // last real 10-second driving data instead of rejecting on scenario mismatch.
     private ManualDiagnosisJobContext buildManualDiagnosisJobContext(
             ManualDiagnosisRequest request,
             SimulatorLatestControl latestControl,
@@ -152,7 +155,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     ) {
         if ("P".equals(latestControl.gear())) {
             LegacyTrackBRequest pinnedWindow = simulatorClient.getLatestDiagnosisWindow()
-                    .flatMap(window -> validatePinnedWindow(window, request.vehicleId(), latestControl.faultScenarioId(), requestedAt))
+                    .flatMap(window -> validatePinnedWindow(window, request.vehicleId(), requestedAt))
                     .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
 
             return new ManualDiagnosisJobContext(
@@ -201,10 +204,17 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
     }
 
+    /**
+     * In P gear we reuse the last real driving window itself.
+     *
+     * <p>We only require the same vehicle and a fresh enough window. The current
+     * fault scenario selected after parking may differ from the last collected
+     * driving window, but the manual diagnosis should still explain that last
+     * actual 10-second driving data instead of rejecting the request.</p>
+     */
     private Optional<LegacyTrackBRequest> validatePinnedWindow(
             SimulatorDiagnosisWindow latestDiagnosisWindow,
             String vehicleId,
-            String expectedScenarioTag,
             Instant requestedAt
     ) {
         if (!latestDiagnosisWindow.available() || latestDiagnosisWindow.window() == null || latestDiagnosisWindow.capturedAt() == null) {
@@ -213,9 +223,6 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
         LegacyTrackBRequest window = latestDiagnosisWindow.window();
         if (!vehicleId.equals(window.vehicleId())) {
-            return Optional.empty();
-        }
-        if (!expectedScenarioTag.equalsIgnoreCase(window.scenarioTag())) {
             return Optional.empty();
         }
         if (window.windowEnd().toInstant().isBefore(requestedAt.minusSeconds(manualPinnedWindowMaxAgeSeconds))) {
