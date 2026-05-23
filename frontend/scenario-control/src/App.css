@@ -70,6 +70,12 @@
   gap: 14px;
 }
 
+.top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(360px, 0.9fr);
+  gap: 16px;
+}
+
 .section-card {
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid #e4ebf5;
@@ -82,6 +88,11 @@
 
 .section-card--compact {
   padding-bottom: 18px;
+}
+
+.section-card--aside {
+  display: flex;
+  flex-direction: column;
 }
 
 .section-heading {
@@ -301,7 +312,7 @@
 
 .symptom-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -341,10 +352,86 @@
   height: 24px;
 }
 
+.symptom-optional-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px dashed #c9d5e8;
+  border-radius: 16px;
+  background: #f8fbff;
+  cursor: pointer;
+}
+
+.symptom-optional-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.symptom-optional-card--selected {
+  border: 2px solid #1d66ff;
+  background: #eef4ff;
+}
+
+.symptom-optional-card .card-icon {
+  width: 38px;
+  height: 38px;
+}
+
+.symptom-optional-card .card-icon__svg {
+  width: 22px;
+  height: 22px;
+}
+
+.symptom-optional-card__content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.symptom-optional-card__label {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.symptom-optional-card__description {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.symptom-optional-card .selection-check {
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+}
+
 .trigger-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.trigger-guide {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #f8fbff;
+  border: 1px solid #dde7f4;
+}
+
+.trigger-guide__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #475569;
 }
 
 .trigger-card {
@@ -394,16 +481,24 @@
   height: 28px;
 }
 
-.bottom-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
 .gear-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 22px;
+  gap: 16px;
+}
+
+.gear-panel {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #e7edf6;
+}
+
+.gear-panel__label {
+  font-size: 16px;
+  font-weight: 800;
+  color: #111827;
 }
 
 .gear-button {
@@ -477,9 +572,7 @@
 }
 
 .action-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
+  display: flex;
 }
 
 .action-button {
@@ -487,6 +580,7 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
+  width: 100%;
   min-height: 64px;
   border-radius: 16px;
   font-size: 18px;
@@ -498,12 +592,6 @@
   border-color: #1d5de4;
   color: #fff;
   box-shadow: 0 16px 28px rgba(37, 112, 255, 0.24);
-}
-
-.action-button--secondary {
-  background: #fff;
-  color: #1d66ff;
-  border: 2px solid #1d66ff;
 }
 
 .action-button__icon {
@@ -537,15 +625,14 @@
 }
 
 @media (max-width: 1320px) {
-  .symptom-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .top-grid {
+    grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 1100px) {
   .fault-grid,
   .trigger-grid,
-  .bottom-grid,
   .action-row {
     grid-template-columns: 1fr;
   }

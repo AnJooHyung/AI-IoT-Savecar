@@ -38,7 +38,7 @@ export type TriggerModeDefinition = {
 export type ControlFormState = {
   gear: Gear
   faultScenarioId: FaultScenarioId
-  symptomId: SymptomId
+  symptomId: SymptomId | null
   triggerMode: TriggerMode
   throttle: number
   brake: number
@@ -106,12 +106,12 @@ export const triggerModeDefinitions: TriggerModeDefinition[] = [
   {
     id: 'AUTO_DETECT',
     label: '센서 기반 자동 감지',
-    description: '임계치 초과 시 자동 진단',
+    description: '센서 데이터를 10초마다 자동 전송',
   },
   {
     id: 'MANUAL_REQUEST',
-    label: '운전자 직접 진단 요청',
-    description: '이상 체감 시 버튼으로 요청',
+    label: '운전자 체감 이상 포함 요청',
+    description: '운전자가 느낀 증상을 함께 전달',
   },
 ]
 
@@ -174,7 +174,7 @@ export function applyFaultScenarioSelection(
 
 export function applySymptomSelection(
   currentState: ControlFormState,
-  symptomId: SymptomId,
+  symptomId: SymptomId | null,
 ): ControlFormState {
   return {
     ...currentState,
@@ -207,7 +207,7 @@ export function buildControlPayload(state: ControlFormState): ControlPayload {
     vehicleId: 'DIESEL-001',
     gear: state.gear,
     faultScenarioId: state.faultScenarioId,
-    symptoms: [state.symptomId],
+    symptoms: state.symptomId ? [state.symptomId] : [],
     triggerMode: state.triggerMode,
     autoDetectEnabled: state.triggerMode === 'AUTO_DETECT',
     throttle: state.throttle,

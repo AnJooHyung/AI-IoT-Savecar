@@ -119,7 +119,8 @@ class SimulatorService:
 
     def sampling_tick(self) -> None:
         # Every second the simulator produces Track A light telemetry.
-        # Separately it keeps buffering samples and sends Track B every 10 seconds.
+        # Separately it keeps buffering faultScenarioId-based sensor samples and
+        # sends the Track B snapshot window every 10 seconds.
         with self._lock:
             control = self.latest_control
             sample = self._build_sample_locked(control, len(self.sample_buffer))
@@ -200,6 +201,8 @@ class SimulatorService:
         row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
         sensor = base_sensor_state(row)
         sensor = self._apply_driver_input(sensor, control)
+        # faultScenarioId is the only input that changes the sensor anomaly pattern.
+        # symptoms remain metadata and must not affect sensor generation.
         sensor = apply_scenario_effects(sensor, control.faultScenarioId, control.throttle, control.brake)
 
         if control.gear == "P":
@@ -266,6 +269,7 @@ class SimulatorService:
             "vehicleId": control.vehicleId,
             "windowStart": window_start,
             "windowEnd": window_end,
+            "symptoms": list(control.symptoms),
             "ecuSignals": {
                 "engineLoad": averaged_sensors["engineLoad"],
                 "engineCoolantTemperature": averaged_sensors["engineCoolantTemperature"],
