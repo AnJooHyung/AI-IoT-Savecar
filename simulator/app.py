@@ -21,16 +21,45 @@ from simulator.service import SimulatorService
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
+
+def _trim_trailing_slash(value: str) -> str:
+    return value.rstrip("/")
+
+
+def _env_url(name: str, fallback_path: str) -> str:
+    configured = os.getenv(name)
+    if configured:
+        return configured
+    return f"{BACKEND_BASE_URL}{fallback_path}"
+
 # simulator는 현재 10초 averaged Track B payload producer 역할을 한다.
 # dashboard 직접 계약은 backend가 책임지므로, 여기서는 backend 자동 진단 endpoint로만 전송한다.
-BACKEND_SENSOR_DATA_URL = os.getenv(
-    "BACKEND_SENSOR_DATA_URL",
-    "http://100.86.18.56:8080/api/diagnosis/track-b/auto",
+BACKEND_BASE_URL = _trim_trailing_slash(
+    os.getenv("BACKEND_BASE_URL", "http://127.0.0.1:8080")
 )
-BACKEND_LIGHT_TELEMETRY_URL = os.getenv(
-    "BACKEND_LIGHT_TELEMETRY_URL",
-    "http://100.86.18.56:8080/api/telemetry/light",
+BACKEND_SENSOR_DATA_URL = _env_url(
+    "BACKEND_SENSOR_DATA_URL", "/api/diagnosis/track-b/auto"
 )
+BACKEND_LIGHT_TELEMETRY_URL = _env_url(
+    "BACKEND_LIGHT_TELEMETRY_URL", "/api/telemetry/light"
+)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "SIMULATOR_CORS_ORIGINS",
+        ",".join(
+            [
+                "http://localhost:3000",
+                "http://127.0.0.1:3000",
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://localhost:5174",
+                "http://127.0.0.1:5174",
+            ]
+        ),
+    ).split(",")
+    if origin.strip()
+]
 
 DEFAULT_CONTROL = ControlCommand(
     vehicleId="DIESEL-001",
@@ -84,17 +113,7 @@ app = FastAPI(title="Scenario Simulator", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://100.86.18.56:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://100.86.18.56:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-        "http://100.86.18.56:5174",
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
