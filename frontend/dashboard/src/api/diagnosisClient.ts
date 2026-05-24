@@ -11,7 +11,7 @@ const useMock = import.meta.env.VITE_USE_MOCK === "true";
 const apiBaseUrl = (
   import.meta.env.VITE_BACKEND_BASE_URL ||
   import.meta.env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8080"
+  "http://100.86.18.56:8080"
 ).replace(/\/$/, "");
 
 let mockHistory: DiagnosisRecordDetail[] = [];
@@ -41,7 +41,18 @@ const buildApiUrl = (path: string) => `${apiBaseUrl}${path}`;
 
 const toJson = async <T>(response: Response): Promise<T> => {
   if (!response.ok) {
-    throw new Error(`API request failed with status ${response.status}`);
+    let message = `API request failed with status ${response.status}`;
+
+    try {
+      const errorBody = (await response.json()) as { message?: string };
+      if (errorBody.message) {
+        message = errorBody.message;
+      }
+    } catch {
+      // fall back to the default status-based message
+    }
+
+    throw new Error(message);
   }
 
   return (await response.json()) as T;

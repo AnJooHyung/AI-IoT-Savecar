@@ -16,21 +16,24 @@ savecar:
     topic: /topic
     application-prefix: /app
   simulator:
-    base-url: ${SIMULATOR_BASE_URL:http://127.0.0.1:8000}
+    base-url: ${SIMULATOR_BASE_URL:http://100.86.18.56:8000}
     auto-window-path: ${SIMULATOR_TRACK_B_AUTO_PUSH_PATH:/sensor/data}
     manual-window-request-path: ${SIMULATOR_TRACK_B_MANUAL_REQUEST_PATH:/api/diagnosis/track-b/request}
     console-relay-path: ${SIMULATOR_CONSOLE_EVENT_PATH:/api/console/events}
     control-latest-path: ${SIMULATOR_CONTROL_LATEST_PATH:/control/latest}
     driving-state-path: ${SIMULATOR_DRIVING_STATE_PATH:/simulator/driving-state}
     buffer-status-path: ${SIMULATOR_BUFFER_STATUS_PATH:/simulator/buffer-status}
+    diagnosis-window-latest-path: ${SIMULATOR_DIAGNOSIS_WINDOW_LATEST_PATH:/simulator/diagnosis-window/latest}
     poll-interval-ms: 10000
   diagnosis:
     mode: ${SAVECAR_DIAGNOSIS_MODE:stub}
     base-url: ${AI_SERVER_BASE_URL:http://127.0.0.1:8200}
     path: ${AI_SERVER_DIAGNOSIS_PATH:/api/diagnosis/evaluate}
     manual-window-seconds: ${SAVECAR_MANUAL_DIAGNOSIS_WINDOW_SECONDS:10}
+    manual-pinned-window-max-age-seconds: ${SAVECAR_MANUAL_PINNED_WINDOW_MAX_AGE_SECONDS:30}
+    auto-watch-cooldown-seconds: ${SAVECAR_AUTO_WATCH_COOLDOWN_SECONDS:300}
   gpt:
     mode: ${SAVECAR_GPT_MODE:stub}
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
-    model: ${GPT_API_MODEL:gpt-4.1}
+    model: ${GPT_API_MODEL:gpt-5-mini}
     schema-version: ${GPT_RESPONSE_SCHEMA_VERSION:v1}

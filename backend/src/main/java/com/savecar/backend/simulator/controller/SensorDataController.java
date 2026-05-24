@@ -10,18 +10,18 @@ import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
-@RestController
 /**
- * simulator가 자동 진단용 Track B 데이터를 보낼 때 진입하는 controller다.
+ * simulator가 자동 진단용 Track B payload를 backend로 보낼 때 들어오는 진입점이다.
  *
- * <p>현재는 legacy 평균 payload와 newer snapshot payload를 둘 다 받아
+ * <p>현재는 legacy averaged payload와 newer snapshot payload를 둘 다 받아서
  * simulator 구현 차이를 backend가 흡수한다.</p>
  */
+@RestController
 public class SensorDataController {
 
     private final DiagnosisOrchestrationService diagnosisOrchestrationService;
@@ -38,10 +38,13 @@ public class SensorDataController {
         this.validator = validator;
     }
 
-    @PostMapping({ApiPaths.SENSOR_DATA, ApiPaths.DIAGNOSIS_BASE + ApiPaths.TRACK_B_AUTO})
     /**
      * payload 모양에 따라 자동 진단 경로를 분기한다.
+     *
+     * <p>`samples` 필드가 있으면 newer snapshot payload로 보고,
+     * 없으면 legacy Track B payload로 처리한다.</p>
      */
+    @PostMapping({ApiPaths.SENSOR_DATA, ApiPaths.DIAGNOSIS_BASE + ApiPaths.TRACK_B_AUTO})
     public ResponseEntity<Void> ingestSensorData(@RequestBody JsonNode payload) {
         if (payload.has("samples")) {
             SimulatorSnapshotRequest request = objectMapper.convertValue(payload, SimulatorSnapshotRequest.class);
@@ -62,7 +65,11 @@ public class SensorDataController {
     private <T> void validate(T request) {
         var violations = validator.validate(request);
         if (!violations.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid simulator payload", new ConstraintViolationException(violations));
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid simulator payload",
+                    new ConstraintViolationException(violations)
+            );
         }
     }
 }

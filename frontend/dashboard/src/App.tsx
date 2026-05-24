@@ -48,6 +48,7 @@ function App() {
     updateTelemetry,
     receiveDiagnosis,
     setDiagnosisHistory,
+    setActiveDiagnosis,
     setSelectedHistoryDiagnosis,
     setSelectedHistoryDiagnosisId,
     setPendingCount,
@@ -107,13 +108,13 @@ function App() {
       if (preloadedDiagnosis) {
         completeManualDiagnosis();
         if (preloadedDiagnosis.status === "NORMAL") {
-          setNotice("?섎룞 吏꾨떒 寃곌낵 李⑤웾 ?곹깭???뺤긽?낅땲??");
+          setNotice("수동 진단 결과 차량 상태는 정상입니다.");
         }
         window.setTimeout(() => clearManualDiagnosis(), 0);
       }
-    } catch {
+    } catch (error) {
       clearManualDiagnosis();
-      setNotice("수동 진단 요청을 시작하지 못했습니다.");
+      setNotice(error instanceof Error ? error.message : "수동 진단 요청을 시작하지 못했습니다.");
     }
   };
 
@@ -153,9 +154,44 @@ function App() {
     try {
       const detail = await fetchDiagnosisDetail(diagnosisId);
       setSelectedHistoryDiagnosis(detail);
+
+      if (!detail.reviewed && detail.status === "WATCH") {
+        setActiveDiagnosis(detail);
+        startSelfCheck();
+        return;
+      }
+
       await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
     } catch {
       setNotice("진단 상세 정보를 불러오지 못했습니다.");
+    }
+  };
+
+  const handleProceedToSelfCheck = async () => {
+    if (!activeDiagnosis) {
+      return;
+    }
+
+    // The websocket payload already carries the checklist/evidence needed by the
+    // self-check flow. A recent manual diagnosis can be intentionally omitted
+    // from persisted history to avoid duplicate rows, so a follow-up detail
+    // fetch may 404 even though the current diagnosis on screen is valid.
+    if (activeDiagnosis.checklist.length > 0) {
+      startSelfCheck();
+      return;
+    }
+
+    try {
+      const detail = await fetchDiagnosisDetail(activeDiagnosis.diagnosisId);
+      setActiveDiagnosis(detail);
+      startSelfCheck();
+    } catch {
+      if (activeDiagnosis.checklist.length > 0) {
+        startSelfCheck();
+        return;
+      }
+
+      setNotice("상세 점검 정보를 불러오지 못했습니다.");
     }
   };
 
@@ -278,7 +314,11 @@ function App() {
             telemetry={telemetry}
             diagnosis={activeDiagnosis}
             onDismiss={dismissWatch}
-            onProceed={startSelfCheck}
+            onProceed={() => {
+              handleProceedToSelfCheck().catch(() => {
+                setNotice("상세 점검 정보를 불러오지 못했습니다.");
+              });
+            }}
           />
         ) : null;
       case "AI_SELF_CHECK":
@@ -357,14 +397,11 @@ function App() {
     manualDiagnosis,
     openDiagnosisHistory,
     openHistoryDiagnosisDetail,
-    handleShowResult,
-    handleRequestManualDiagnosis,
     pendingCount,
     resetToMain,
     screen,
     selectedHistoryDiagnosis,
     selectedHistoryDiagnosisId,
-    startSelfCheck,
     telemetry,
     vehicleStatus,
   ]);

@@ -73,10 +73,13 @@ public class StubDiagnosisClient implements DiagnosisClient {
 
     private String toScenarioLabel(String scenarioId) {
         return switch (scenarioId) {
-            case "SMELL_EXHAUST" -> "Exhaust smell";
-            case "SMELL_BURNING" -> "Burning smell";
-            case "SMELL_FUEL" -> "Fuel smell";
-            default -> "Normal driving";
+            case "DPF_BLOCKAGE" -> "DPF 막힘";
+            case "EXHAUST_CATALYST_OVERHEAT" -> "배기/촉매 과열";
+            case "COOLING_DEGRADATION" -> "냉각성능 저하";
+            case "SMELL_EXHAUST" -> "매연/배기가스 냄새";
+            case "SMELL_BURNING" -> "타는 냄새";
+            case "SMELL_FUEL" -> "연료 냄새";
+            default -> "정상 주행 상태";
         };
     }
 }

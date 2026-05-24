@@ -1,6 +1,7 @@
 package com.savecar.backend.diagnosis.controller;
 
 import com.savecar.backend.diagnosis.DiagnosisOrchestrationService;
+import com.savecar.backend.diagnosis.ManualDiagnosisStartRejectedException;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import java.time.Instant;
@@ -41,6 +42,16 @@ class DiagnosesControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value("manual-job-001"))
                 .andExpect(jsonPath("$.status").value("STARTED"));
+    }
+
+    @Test
+    void returnsConflictWhenManualDiagnosisCannotStart() throws Exception {
+        when(diagnosisOrchestrationService.handleManualDiagnosisRequest(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new ManualDiagnosisStartRejectedException("최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다."));
+
+        mockMvc.perform(post("/api/diagnoses/manual").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다."));
     }
 
     @Test

@@ -1,275 +1,167 @@
 # Backend
 
-## 개요
-`backend`는 Savecar에서 simulator, dashboard, 향후 ai-server/GPT 사이를 연결하는 중간 오케스트레이터다.
+## Shared Dev Defaults
+- simulator default base URL: `http://100.86.18.56:8000`
+- dashboard/backend default base URL: `http://100.86.18.56:8080`
 
-현재 개발 기본 모드는 아래와 같다.
+## Manual Diagnosis Note
+- In `P`, manual diagnosis now reuses the last valid completed 10-second driving window.
+- The current UI-selected fault scenario does not have to match that pinned window.
+- The result is based on the last actual driving data, not on the newly selected scenario alone.
+
+## 개요
+`backend`는 Savecar에서 `simulator`, `dashboard`, 이후 `ai-server`와 GPT API 사이를 연결하는 Spring Boot 서비스다.
+
+현재 기본 개발 모드는 아래와 같다.
 
 - `savecar.diagnosis.mode=stub`
 - `savecar.gpt.mode=stub`
+- `savecar.gpt.model=gpt-5-mini`
 
-즉, 아직 실제 AI Server와 외부 GPT가 없어도 simulator, scenario-control, dashboard를 한 번에 연결해서 흐름을 검증할 수 있게 만드는 것이 현재 backend의 1차 목적이다.
+즉 로컬 통합 단계에서는 실제 AI Server나 외부 GPT가 없어도 전체 흐름을 먼저 검증하고, 이후 remote client만 교체할 수 있게 구조를 유지한다.
 
-## 현재 전체 흐름
+## 주요 흐름
 
-### 1. 시나리오 적용
-`scenario-control`에서 `시나리오 적용` 버튼을 누르면 simulator의 `/control`로 요청이 들어간다.
+### Track A
+- `simulator -> POST /api/telemetry/light -> backend -> /topic/telemetry/light`
+- Track A는 DB에 저장하지 않는다.
+- dashboard 실시간 표시용 `speed`, `rpm`, `gear`만 websocket으로 바로 push한다.
 
-흐름:
+### Track B 자동 진단
+- `simulator -> POST /api/diagnosis/track-b/auto -> backend -> /topic/diagnosis`
+- `/sensor/data`는 호환 alias로 유지한다.
+- 현재 simulator는 10초 averaged legacy Track B payload를 사용한다.
 
-`scenario-control -> simulator(/control)`
+### Track B 수동 진단
+- `dashboard/scenario-control -> POST /api/diagnoses/manual -> backend -> /topic/diagnosis`
+- 응답은 즉시 `{ jobId, status: "STARTED" }`
+- 실제 진단 결과는 지연 후 websocket으로 push한다.
 
-이 요청은 backend를 거치지 않는다.  
-여기서 바뀌는 것은 simulator 내부 상태다.
+## 수동 진단 정책
 
-- `faultScenarioId`
-- `symptoms`
-- `triggerMode`
-- `gear`
-- `throttle`
-- `brake`
+수동 진단은 더 이상 `latest control + current driving state`만으로 즉석 생성하지 않는다.
 
-즉, `시나리오 적용`은 **진단 시작 버튼이 아니라 simulator가 이후 어떤 센서값을 만들지 바꾸는 버튼**이다.
+- `D/N/R`에서 요청:
+  - 요청 시점 이후에 완성되는 최신 10초 주행 window를 사용한다.
+- `P`에서 요청:
+  - 새로운 정차 window를 수집하지 않고, 직전에 완성된 마지막 유효 주행 10초 window를 재사용한다.
+- 최근 유효 주행 window가 없으면:
+  - `POST /api/diagnoses/manual`은 `409 Conflict`를 반환한다.
 
-### 2. Track A 흐름
-Track A는 simulator가 1초마다 backend로 보내는 기본 주행 telemetry다.
+### P 수동 진단의 유효 window 조건
+- 같은 `vehicleId`
+- 같은 `faultScenarioId / scenarioTag`
+- `windowEnd`가 최근 30초 이내
 
-흐름:
+### simulator 연동 endpoint
+- `GET /simulator/diagnosis-window/latest`
 
-`simulator -> POST /api/telemetry/light -> backend -> /topic/telemetry/light`
+backend는 이 endpoint에서 마지막 유효 주행 10초 window를 읽어 수동 진단에 사용한다.
 
-정책:
+## GPT 체크리스트 정책
 
-- Track A는 저장하지 않는다.
-- 수신 즉시 websocket으로 dashboard에 push한다.
-- payload 핵심 필드는 `speed`, `rpm`, `gear`다.
+현재 OpenAI `gpt-5-mini` 기준으로 `WATCH`일 때만 자가진단 체크리스트를 생성한다.
 
-### 3. Track B 자동 진단 흐름
-현재 simulator는 1초 샘플을 10초 누적한 뒤 averaged legacy payload를 backend로 자동 전송한다.
+- 목적: `AI SELF CHECK` 단계용 질문 생성
+- 질문 수: 3~5개
+- 질문 성격: 체감 반복 질문이 아니라, 정차 후 사용자가 직접 확인할 수 있는 안전한 점검 질문
+- 금지:
+  - 뜨거운 부품 접촉
+  - 하부 점검
+  - 공구 사용
+  - 정비 지식 전제 질문
 
-흐름:
+현재 대상 시나리오:
 
-`simulator -> POST /api/diagnosis/track-b/auto -> backend -> /topic/diagnosis`
+- `DPF_BLOCKAGE`
+- `EXHAUST_CATALYST_OVERHEAT`
+- `COOLING_DEGRADATION`
 
-호환용으로 아래 endpoint도 함께 받는다.
+## 자동 진단 이력 정책
 
+자동 10초 진단은 모니터링용이므로 모든 결과를 이력에 저장하지 않는다.
+
+- 수동 진단은 항상 저장
+- 자동 `NORMAL -> NORMAL` 반복은 저장하지 않음
+- 자동 `WATCH -> WATCH` 반복은 쿨다운 이후에만 다시 저장
+- 자동 `WATCH -> NORMAL`은 복귀 이벤트로 저장
+- 최근 짧은 시간 내 수동/자동이 사실상 같은 결과면 중복 이력으로 저장하지 않음
+
+기본 쿨다운:
+
+- `savecar.diagnosis.auto-watch-cooldown-seconds=300`
+
+## WATCH 팝업 정책
+
+- 같은 자동 `WATCH`가 반복돼도 매번 팝업을 다시 열지 않는다.
+- 새로운 이력으로 인정되는 `WATCH`일 때만 팝업을 띄운다.
+- 수동 진단 결과는 사용자가 직접 요청한 흐름이므로 별도 결과로 반영한다.
+
+## 주요 REST / WebSocket 계약
+
+### REST
+- `POST /api/telemetry/light`
+- `POST /api/diagnosis/track-b/auto`
 - `POST /sensor/data`
-
-현재 local simulator가 보내는 실질적 자동 진단 payload는 `LegacyTrackBRequest` 형식이다.
-
-### 4. Track B 수동 진단 흐름
-dashboard 또는 scenario-control에서 `진단 시작`을 누르면 backend가 수동 진단 job을 시작한다.
-
-흐름:
-
-`dashboard/scenario-control -> POST /api/diagnoses/manual -> backend -> /topic/diagnosis`
-
-중요:
-
-- 현재 수동 진단은 simulator의 별도 10초 raw buffer endpoint를 다시 호출하지 않는다.
-- backend가 `latest control`, `driving state`를 읽어 즉시 diagnosis를 만든다.
-- 시작 응답으로 `jobId`를 돌려주고, 이후 websocket diagnosis payload에 같은 `jobId`를 포함한다.
-
-## simulator / console 화면 의미
-
-### 1. 진단 시작 방식이 왜 2개인가
-두 방식은 **결과가 아니라 트리거 주체가 다르다.**
-
-`AUTO_DETECT`
-
-- simulator가 먼저 이상 패턴을 누적 감지한다.
-- 1초 샘플을 10개 모아 자동으로 backend에 Track B를 전송한다.
-
-`MANUAL_REQUEST`
-
-- 사용자가 지금 당장 진단을 요청한다.
-- backend가 simulator 현재 상태를 읽어 즉시 diagnosis를 만든다.
-
-현재는 둘 다 최종적으로 backend diagnosis payload로 이어지기 때문에 체감상 비슷해 보일 수 있다. 하지만 설계상으로는 자동 감지와 사용자 직접 요청을 구분하기 위한 선택지다.
-
-### 2. 고장 시나리오 선택과 운전자 체감 이상이 왜 분리돼 있나
-역할이 다르다.
-
-`faultScenarioId`
-
-- simulator 내부 센서/ECU 합성 규칙을 바꾸는 값
-- 현재 결과를 가장 직접적으로 좌우하는 값
-
-`symptoms`
-
-- 사용자가 체감한 이상 증상 metadata
-- 현재 구현에서는 결과를 직접 바꾸기보다 설명 보조 입력 성격이 더 강하다
-
-즉, 지금 구조에서는 `faultScenarioId`가 “실제 어떤 고장 패턴을 만들지”를 결정하고, `symptoms`는 “사용자가 무엇을 느꼈는지”를 태깅한다.
-
-### 3. 시나리오 적용과 진단 시작의 차이
-두 버튼은 완전히 다르다.
-
-`시나리오 적용`
-
-- simulator 상태 변경
-- 이후 샘플 생성 규칙 변경
-
-`진단 시작`
-
-- 현재 상태를 기준으로 backend에게 평가 수행 요청
-- 수동 진단 job 시작
-
-즉:
-
-- `시나리오 적용` = 환경 설정
-- `진단 시작` = 현재 상태 평가 요청
-
-## dashboard 최신 계약
-
-현재 `frontend/dashboard`는 websocket뿐 아니라 REST 기반 진단 이력 기능도 같이 기대한다.
+- `POST /api/diagnoses/manual`
+- `GET /api/diagnoses`
+- `GET /api/diagnoses/{diagnosisId}`
+- `POST /api/diagnoses/{diagnosisId}/review`
+- `GET /api/diagnoses/pending-count`
 
 ### WebSocket
-
 - `/topic/telemetry/light`
 - `/topic/diagnosis`
 
-### 진단 websocket payload
-`DashboardDiagnosisMessage`가 dashboard 최종 계약이다.
+## 중요한 파일
 
-주요 필드:
+- `diagnosis/DefaultDiagnosisOrchestrationService`
+  - 자동/수동 진단 orchestration
+- `diagnosis/controller/DiagnosesController`
+  - dashboard 수동 진단 시작, 이력, 상세, review API
+- `simulator/client/WebClientSimulatorClient`
+  - simulator 상태 및 최신 diagnosis window 조회
+- `websocket/DashboardDiagnosisMapper`
+  - 진단 결과를 dashboard payload로 변환
+- `history/InMemoryDiagnosisHistoryService`
+  - 자동 이력 쿨다운, review, pending count 정책
 
-- `diagnosisId`
-- `detectedAt`
-- `reviewed`
-- `status`
-- `triggerType`
-- `jobId`
-- `title`
-- `anomalyProbability`
-- `message`
-- `evidence`
-- `causes`
-- `checklist`
-- `solution`
+## CORS 메모
 
-정책:
+공유 개발 환경에서는 dashboard가 다른 PC IP에서 뜰 수 있으므로 backend `/api/**` CORS는 아래 공유망 pattern을 허용한다.
 
-- `triggerType`은 `AUTO | MANUAL`
-- `status`는 `NORMAL | WATCH`만 사용
-- `WATCH`에서만 GPT 가이드를 붙인다
+- `localhost`, `127.0.0.1`
+- `100.*.*.*`
+- `10.*.*.*`
+- `192.168.*.*`
+- `172.16.*.* ~ 172.31.*.*`
 
-### REST API
-
-- `POST /api/diagnoses/manual`
-- `GET /api/diagnoses`
-- `GET /api/diagnoses/{diagnosisId}`
-- `POST /api/diagnoses/{diagnosisId}/review`
-- `GET /api/diagnoses/pending-count`
-
-설명:
-
-- `POST /api/diagnoses/manual`
-  - 수동 진단 job 시작
-  - 응답: `{ jobId, status: "STARTED" }`
-- `GET /api/diagnoses`
-  - 최신순 진단 이력 목록
-- `GET /api/diagnoses/{diagnosisId}`
-  - 진단 상세 1건
-- `POST /api/diagnoses/{diagnosisId}/review`
-  - 해당 진단을 확인 완료 처리
-- `GET /api/diagnoses/pending-count`
-  - 아직 확인되지 않은 `WATCH` 개수
-
-## 자동 진단 / 수동 진단 저장 방식
-현재 단계에서는 JPA 영속화까지 바로 가지 않고, backend 메모리 저장소로 진단 이력을 관리한다.
-
-이유:
-
-- dashboard 최신 계약을 먼저 맞춰야 함
-- simulator, scenario-control, dashboard 통합 동작 검증이 우선임
-- 이후 통합 안정화 뒤 JPA 영속화로 확장 가능
-
-현재 저장 대상:
-
-- 자동 진단 결과
-- 수동 진단 결과
-
-현재 review 규칙:
-
-- `NORMAL` 결과는 생성 시점에 사실상 확인 완료 성격으로 취급
-- `WATCH`는 기본적으로 `reviewed=false`
-
-## backend 패키지 구조
-
-### `common`
-- 공통 enum, 경로 상수
-- `VehicleStatus`, `DiagnosisTriggerType`, `ApiPaths`
-
-### `config`
-- websocket, webclient, cors, scheduling 설정
-
-### `telemetry`
-- Track A light telemetry 수신 및 websocket broadcast
-
-### `simulator`
-- simulator 상태 조회 client
-- Track B 자동 진단 payload 수신 DTO
-- console relay skeleton
-
-### `diagnosis`
-- 자동/수동 진단 오케스트레이션
-- AI 요청 모델
-- dashboard가 기대하는 진단 흐름 조립
-
-### `gpt`
-- `WATCH`일 때만 후속 가이드 생성
-- 현재는 stub 모드 기본
-
-### `websocket`
-- dashboard 최종 websocket payload
-- compatibility payload
-- websocket topic push
-
-### `history`
-- 진단 이력 저장 abstraction
-- 현재는 in-memory 구현 사용
-- 이후 JPA 확장 예정
-
-## 핵심 파일
-
-- [DefaultDiagnosisOrchestrationService.java](/C:/Capstone/savecar/backend/src/main/java/com/savecar/backend/diagnosis/DefaultDiagnosisOrchestrationService.java)
-  - 자동 진단, 수동 진단, 저장, websocket push를 한곳에서 조율
-- [SensorDataController.java](/C:/Capstone/savecar/backend/src/main/java/com/savecar/backend/simulator/controller/SensorDataController.java)
-  - simulator 자동 진단 입력 수신
-- [DiagnosesController.java](/C:/Capstone/savecar/backend/src/main/java/com/savecar/backend/diagnosis/controller/DiagnosesController.java)
-  - dashboard 최신 REST 계약 제공
-- [DashboardDiagnosisMapper.java](/C:/Capstone/savecar/backend/src/main/java/com/savecar/backend/websocket/DashboardDiagnosisMapper.java)
-  - 내부 diagnosis 결과를 dashboard 최종 payload로 변환
-- [InMemoryDiagnosisHistoryService.java](/C:/Capstone/savecar/backend/src/main/java/com/savecar/backend/history/InMemoryDiagnosisHistoryService.java)
-  - 진단 이력 read/write/review/pending-count 관리
-
-## 실행 명령
+## 실행
 
 ```powershell
 cd C:\Capstone\savecar\backend
 .\gradlew.bat bootRun
 ```
 
-## 테스트 명령
+## 테스트
 
 ```powershell
 cd C:\Capstone\savecar\backend
 .\gradlew.bat test
 ```
 
-Windows 로컬 환경에서 이전 `bootRun`, IDE 인덱싱, 바이러스 스캐너 때문에 `backend/build` 폴더가 잠기면 테스트가 오래 붙어 있거나 정리 단계에서 멈출 수 있다.  
-그럴 때는 임시 빌드 디렉터리로 분리해서 실행하면 안정적이다.
+Windows 파일 잠금 이슈가 있으면 임시 build 디렉터리를 지정한다.
 
 ```powershell
 cd C:\Capstone\savecar\backend
-.\gradlew.bat test -PsavecarBuildDir=C:/Users/<USER>/AppData/Local/Temp/savecar-backend-full-test
+.\gradlew.bat test -PsavecarBuildDir=C:/Users/ajh02/AppData/Local/Temp/savecar-backend-test --no-daemon
 ```
 
 ## 운영 원칙
-앞으로 backend 구현이 바뀌면 아래를 함께 갱신한다.
 
-- endpoint/contract가 바뀌면 `backend/README.md`
-- 흐름이 바뀌면 관련 controller/service/mapper 주석
+backend에서 계약이나 흐름이 바뀌면 아래를 같이 갱신한다.
 
-즉, backend에서는 **구현 변경 + README 갱신 + 핵심 주석 갱신**을 한 세트로 유지한다.
+- `backend/README.md`
+- 관련 controller / service / mapper / client 주석
+
+즉 backend 구현과 문서를 같이 유지한다.

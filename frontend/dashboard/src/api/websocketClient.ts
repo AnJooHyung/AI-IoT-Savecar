@@ -73,7 +73,7 @@ export const initializeWebsocketClient = ({
   const endpoint = toBrokerUrl(
     import.meta.env.VITE_BACKEND_WS_URL ||
       import.meta.env.VITE_WS_URL ||
-      "ws://127.0.0.1:8080/ws",
+      "ws://100.86.18.56:8080/ws",
   );
   let client: Client | null = null;
 

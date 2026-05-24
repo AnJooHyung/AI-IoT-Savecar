@@ -34,10 +34,10 @@ export const SelfCheckScreen = ({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
-                {showingEvidence ? "감지 근거" : "원인 후보 랭킹"}
+                {showingEvidence ? "감지 근거" : "원인 후보 분석"}
               </p>
               <h3 className="mt-2 font-display text-2xl text-zinc-50">
-                {showingEvidence ? "센서 이상 징후" : "AI 원인 압축 분석"}
+                {showingEvidence ? "센서 이상 징후" : "AI 원인 후보 분석"}
               </h3>
             </div>
             <button
@@ -61,7 +61,10 @@ export const SelfCheckScreen = ({
                 className="h-full"
               >
                 {showingEvidence ? (
-                  <EvidenceList evidence={diagnosis.evidence} />
+                  <EvidenceList
+                    evidence={diagnosis.evidence}
+                    fallbackMessage="감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터를 동기화한 뒤 다시 확인해 주세요."
+                  />
                 ) : (
                   <CauseRanking causes={diagnosis.causes} />
                 )}

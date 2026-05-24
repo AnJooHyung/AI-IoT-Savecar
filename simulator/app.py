@@ -11,6 +11,7 @@ from simulator.app_types import (
     BufferStatusResponse,
     ControlAcceptedResponse,
     ControlCommand,
+    DiagnosisWindowResponse,
     DrivingStateResponse,
     HealthResponse,
 )
@@ -34,7 +35,7 @@ def _env_url(name: str, fallback_path: str) -> str:
 # simulator는 현재 10초 averaged Track B payload producer 역할을 한다.
 # dashboard 직접 계약은 backend가 책임지므로, 여기서는 backend 자동 진단 endpoint로만 전송한다.
 BACKEND_BASE_URL = _trim_trailing_slash(
-    os.getenv("BACKEND_BASE_URL", "http://127.0.0.1:8080")
+    os.getenv("BACKEND_BASE_URL", "http://100.86.18.56:8080")
 )
 BACKEND_SENSOR_DATA_URL = _env_url(
     "BACKEND_SENSOR_DATA_URL", "/api/diagnosis/track-b/auto"
@@ -54,11 +55,26 @@ CORS_ORIGINS = [
                 "http://127.0.0.1:5173",
                 "http://localhost:5174",
                 "http://127.0.0.1:5174",
+                "http://100.86.18.56:3000",
+                "http://100.86.18.56:5173",
+                "http://100.86.18.56:5174",
             ]
         ),
     ).split(",")
     if origin.strip()
 ]
+
+CORS_ORIGIN_REGEX = os.getenv(
+    "SIMULATOR_CORS_ORIGIN_REGEX",
+    r"^https?://("
+    r"localhost"
+    r"|127\.0\.0\.1"
+    r"|100\.\d+\.\d+\.\d+"
+    r"|10\.\d+\.\d+\.\d+"
+    r"|192\.168\.\d+\.\d+"
+    r"|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+"
+    r")(:\d+)?$",
+)
 
 DEFAULT_CONTROL = ControlCommand(
     vehicleId="DIESEL-001",
@@ -113,6 +129,7 @@ app = FastAPI(title="Scenario Simulator", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -142,3 +159,8 @@ def get_driving_state() -> DrivingStateResponse:
 @app.get("/simulator/buffer-status", response_model=BufferStatusResponse)
 def get_buffer_status() -> BufferStatusResponse:
     return service.get_buffer_status()
+
+
+@app.get("/simulator/diagnosis-window/latest", response_model=DiagnosisWindowResponse)
+def get_latest_diagnosis_window() -> DiagnosisWindowResponse:
+    return service.get_latest_diagnosis_window()

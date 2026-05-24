@@ -30,8 +30,8 @@ export const DiagnosisHistoryScreen = ({
   onSelectDiagnosis,
   onReserve,
 }: DiagnosisHistoryScreenProps) => (
-  <div className="grid h-full gap-5 xl:grid-cols-[0.82fr_1.18fr]">
-    <section className="flex h-full flex-col rounded-[28px] border border-white/10 bg-white/[0.045] p-6 shadow-glass backdrop-blur-2xl">
+  <div className="grid h-full min-h-0 gap-5 xl:grid-cols-[0.82fr_1.18fr]">
+    <section className="flex h-full min-h-0 flex-col rounded-[28px] border border-white/10 bg-white/[0.045] p-6 shadow-glass backdrop-blur-2xl">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">Diagnosis History</p>
@@ -45,7 +45,7 @@ export const DiagnosisHistoryScreen = ({
         </ActionButton>
       </div>
 
-      <div className="mt-6 flex-1 overflow-y-auto pr-1">
+      <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">
         {loading ? (
           <div className="flex h-full items-center justify-center rounded-[24px] border border-white/8 bg-white/[0.03] text-sm text-zinc-400">
             진단 내역을 불러오는 중입니다.
@@ -82,10 +82,16 @@ export const DiagnosisHistoryScreen = ({
                     </div>
                     <div className="space-y-3 text-right">
                       <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1 text-[11px] tracking-[0.18em] text-zinc-200">
-                        {reviewed ? <ShieldCheck size={13} className="text-emerald-100" /> : <ShieldAlert size={13} className="text-amber-100" />}
+                        {reviewed ? (
+                          <ShieldCheck size={13} className="text-emerald-100" />
+                        ) : (
+                          <ShieldAlert size={13} className="text-amber-100" />
+                        )}
                         {reviewed ? "확인 완료" : "미확인"}
                       </span>
-                      <p className="text-sm text-amber-100">{item.anomalyProbability}%</p>
+                      {item.status === "WATCH" ? (
+                        <p className="text-sm text-amber-100">{item.anomalyProbability}%</p>
+                      ) : null}
                     </div>
                   </div>
                 </button>

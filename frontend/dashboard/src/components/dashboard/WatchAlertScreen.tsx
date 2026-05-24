@@ -32,9 +32,7 @@ export const WatchAlertScreen = ({
             <p className="text-xs uppercase tracking-[0.32em] text-amber-100/70">
               Watch Detection
             </p>
-            <h2 className="mt-3 font-display text-3xl text-amber-50">
-              WATCH 이상 감지
-            </h2>
+            <h2 className="mt-3 font-display text-3xl text-amber-50">WATCH 이상 감지</h2>
           </div>
           <div className="space-y-3 rounded-[24px] border border-amber-100/10 bg-black/10 p-5">
             <p className="text-2xl text-amber-100">

@@ -110,3 +110,42 @@ class BufferStatusResponse(BaseModel):
     lastSnapshotSentAt: str | None
     lastSendStatus: int | None
     lastSendError: str | None
+
+
+class LegacyEcuSignalsPayload(BaseModel):
+    engineLoad: float
+    engineCoolantTemperature: float
+    intakeAirTemperature: float
+    fuelFlowRatePerHour: float
+    massAirFlowRate: float
+    egrCommanded: float
+    egrError: float
+    exhaustPressureBank1: float
+    dpfBank1DeltaPressure: float
+    dpfBank1InletTemperature: float
+    intakeManifoldPressure: float
+
+
+class LegacyNodeSignalsPayload(BaseModel):
+    engineRpm: float
+    speedObd: float
+    throttlePosition: float
+    acceleratorPedalPositionD: float
+    throttle: float
+    brake: float
+
+
+class LegacyTrackBWindowPayload(BaseModel):
+    vehicleId: str
+    windowStart: str
+    windowEnd: str
+    ecuSignals: LegacyEcuSignalsPayload
+    nodeSignals: LegacyNodeSignalsPayload
+    scenarioTag: str
+
+
+class DiagnosisWindowResponse(BaseModel):
+    available: bool
+    window: LegacyTrackBWindowPayload | None
+    capturedAt: str | None
+    gearAtCapture: Literal["R", "N", "D"] | None

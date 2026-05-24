@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
-from simulator.app import app
+from simulator.app import app, service
+from simulator.app_types import ControlCommand
 
 
 client = TestClient(app)
@@ -81,3 +82,33 @@ def test_cors_preflight_for_control():
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert "POST" in response.headers["access-control-allow-methods"]
+
+
+def test_latest_diagnosis_window_endpoint_returns_window_after_ten_samples():
+    service.apply_control(
+        ControlCommand(
+            vehicleId="DIESEL-001",
+            gear="D",
+            faultScenarioId="DPF_BLOCKAGE",
+            symptoms=["EXHAUST_SMELL"],
+            triggerMode="MANUAL_REQUEST",
+            autoDetectEnabled=False,
+            scenarioId="SMELL_EXHAUST",
+            scenarioLabel="DPF 막힘",
+            scenarioActive=True,
+            throttle=45,
+            brake=0,
+        )
+    )
+
+    for _ in range(10):
+        service.sampling_tick()
+
+    response = client.get("/simulator/diagnosis-window/latest")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["window"]["vehicleId"] == "DIESEL-001"
+    assert body["window"]["scenarioTag"] == "DPF_BLOCKAGE"
+    assert body["gearAtCapture"] == "D"
