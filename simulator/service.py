@@ -43,6 +43,7 @@ class SimulatorService:
     sample_interval_sec: int = 1
     snapshot_window_sec: int = 10
     sample_buffer: list[dict[str, Any]] = field(default_factory=list)
+    last_track_b_snapshot: dict[str, Any] | None = None
     last_snapshot_sent_at: str | None = None
     last_send_status: int | None = None
     last_send_error: str | None = None
@@ -114,13 +115,9 @@ class SimulatorService:
 
     def generate_sensor_sample(self, offset_sec: int) -> dict[str, Any]:
         with self._lock:
-            control = self.latest_control
-            return self._build_sample_locked(control, offset_sec)
+            return self._build_sample_locked(self.latest_control, offset_sec)
 
     def sampling_tick(self) -> None:
-        # Every second the simulator produces Track A light telemetry.
-        # Separately it keeps buffering faultScenarioId-based sensor samples and
-        # sends the Track B snapshot window every 10 seconds.
         with self._lock:
             control = self.latest_control
             sample = self._build_sample_locked(control, len(self.sample_buffer))
@@ -154,7 +151,8 @@ class SimulatorService:
                 )
 
                 if sample_count >= self.snapshot_window_sec:
-                    snapshot_payload = self._build_snapshot_payload_locked(control)
+                    self.last_track_b_snapshot = self._build_track_b_snapshot_locked(control)
+                    snapshot_payload = self._build_legacy_snapshot_payload_locked(self.last_track_b_snapshot)
                     self.sample_buffer.clear()
 
         self._send_light_telemetry_payload(light_telemetry_payload)
@@ -182,7 +180,8 @@ class SimulatorService:
 
     def _build_sample_locked(self, control: ControlCommand, offset_sec: int) -> dict[str, Any]:
         sample_at = datetime.now(timezone.utc)
-        sensor = self._next_sensor_state_locked(control)
+        sensor = self._next_sensor_state_locked(control, offset_sec)
+        sensors = self._sensor_to_public_dict(sensor, control)
         return {
             "vehicleId": control.vehicleId,
             "timestamp": sample_at.isoformat(),
@@ -194,16 +193,20 @@ class SimulatorService:
             "symptoms": control.symptoms,
             "triggerMode": control.triggerMode,
             "autoDetectEnabled": control.autoDetectEnabled,
-            "sensors": self._sensor_to_public_dict(sensor),
+            "sensors": sensors,
         }
 
-    def _next_sensor_state_locked(self, control: ControlCommand) -> SensorState:
+    def _next_sensor_state_locked(self, control: ControlCommand, sample_index: int) -> SensorState:
         row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
         sensor = base_sensor_state(row)
         sensor = self._apply_driver_input(sensor, control)
-        # faultScenarioId is the only input that changes the sensor anomaly pattern.
-        # symptoms remain metadata and must not affect sensor generation.
-        sensor = apply_scenario_effects(sensor, control.faultScenarioId, control.throttle, control.brake)
+        sensor = apply_scenario_effects(
+            sensor,
+            control.faultScenarioId,
+            control.throttle,
+            control.brake,
+            sample_index=sample_index,
+        )
 
         if control.gear == "P":
             sensor.speed_obd = 0.0
@@ -211,6 +214,8 @@ class SimulatorService:
             sensor.throttle_position = 0.0
             sensor.accelerator_pedal_position_d = 0.0
             sensor.engine_load = min(sensor.engine_load, 8.0)
+            sensor.engine_kw = 0.0
+            sensor.horsepower = 0.0
             logger.info("[SIMULATOR] sample generated gear=P speed=0 rpm=850")
             return sensor
 
@@ -219,8 +224,8 @@ class SimulatorService:
             sensor.engine_rpm = float(max(850, round(sensor.engine_rpm + control.throttle * 3.8)))
             return sensor
 
-        speed = max(0, sensor.speed_obd - control.brake * 0.45)
-        rpm = max(780, sensor.engine_rpm + control.throttle * 4.2 - control.brake * 7.0)
+        speed = max(0.0, sensor.speed_obd - control.brake * 0.45)
+        rpm = max(780.0, sensor.engine_rpm + control.throttle * 4.2 - control.brake * 7.0)
 
         if control.gear == "R":
             speed = min(12.0, speed)
@@ -235,41 +240,50 @@ class SimulatorService:
 
     def _apply_driver_input(self, sensor: SensorState, control: ControlCommand) -> SensorState:
         sensor.throttle_position = self._clamp(sensor.throttle_position * 0.35 + control.throttle * 0.65, 0.0, 100.0)
-        sensor.accelerator_pedal_position_d = self._clamp(
-            control.throttle * 0.92 - control.brake * 0.08,
-            0.0,
-            100.0,
-        )
-        sensor.engine_load = self._clamp(
-            sensor.engine_load + control.throttle * 0.32 - control.brake * 0.18,
-            0.0,
-            100.0,
-        )
-        sensor.fuel_flow_rate = max(0.4, sensor.fuel_flow_rate + control.throttle * 0.02 - control.brake * 0.006)
+        sensor.accelerator_pedal_position_d = self._clamp(control.throttle * 0.92 - control.brake * 0.08, 0.0, 100.0)
+        sensor.engine_load = self._clamp(sensor.engine_load + control.throttle * 0.32 - control.brake * 0.18, 0.0, 100.0)
+        sensor.fuel_flow_rate_hour = max(0.4, sensor.fuel_flow_rate_hour + control.throttle * 0.03 - control.brake * 0.006)
+        sensor.fuel_flow_rate_minute = max(8.0, sensor.fuel_flow_rate_minute + control.throttle * 0.52 - control.brake * 0.11)
         sensor.mass_air_flow_rate = max(1.0, sensor.mass_air_flow_rate + control.throttle * 0.12 - control.brake * 0.04)
-        sensor.intake_manifold_pressure = self._clamp(
-            sensor.intake_manifold_pressure + control.throttle * 0.45 - control.brake * 0.15,
-            95.0,
-            140.0,
-        )
+        sensor.intake_manifold_pressure = self._clamp(sensor.intake_manifold_pressure + control.throttle * 0.05 - control.brake * 0.03, 0.0, 20.0)
+        sensor.turbo_boost_vacuum = self._clamp(sensor.turbo_boost_vacuum + control.throttle * 0.04 - control.brake * 0.03, -15.0, 8.0)
+        sensor.engine_kw = max(0.0, sensor.engine_kw + control.throttle * 0.18 - control.brake * 0.15)
+        sensor.horsepower = max(0.0, sensor.horsepower + control.throttle * 0.24 - control.brake * 0.18)
+        sensor.voltage = self._clamp(sensor.voltage - control.throttle * 0.003 + control.brake * 0.001, 11.0, 14.8)
+        sensor.coolant_temp = min(120.0, sensor.coolant_temp + control.throttle * 0.02)
+        sensor.egr_commanded = self._clamp(sensor.throttle_position * 0.56 + sensor.engine_load * 0.24, 0.0, 100.0)
+        sensor.egr_error = max(0.0, abs(sensor.fuel_trim_bank_1_short_term) * 0.08)
+        sensor.exhaust_pressure_bank1 = max(0.5, sensor.intake_manifold_pressure * 0.12 + (sensor.turbo_boost_vacuum + 12.0) * 0.18)
+        sensor.dpf_bank1_delta_pressure = max(0.2, sensor.engine_load * 0.032 + sensor.speed_obd * 0.012)
+        sensor.dpf_bank1_inlet_temp = max(120.0, sensor.coolant_temp * 2.2 + sensor.engine_rpm * 0.032)
         return sensor
 
-    def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
-        samples = list(self.sample_buffer)
-        latest_sensors = samples[-1]["sensors"]
-        window_start = samples[0]["timestamp"]
-        window_end = samples[-1]["timestamp"]
+    def _build_track_b_snapshot_locked(self, control: ControlCommand) -> dict[str, Any]:
+        return {
+            "vehicleId": control.vehicleId,
+            "timestamp": self.sample_buffer[-1]["timestamp"],
+            "source": "SIMULATOR_BASELINE_DATASET",
+            "scenarioId": control.scenarioId,
+            "scenarioLabel": control.scenarioLabel,
+            "scenarioActive": control.scenarioActive,
+            "snapshotWindowSec": self.snapshot_window_sec,
+            "sampleIntervalSec": self.sample_interval_sec,
+            "samples": list(self.sample_buffer),
+        }
 
+    def _build_legacy_snapshot_payload_locked(self, track_b_snapshot: dict[str, Any]) -> dict[str, Any]:
+        samples = list(track_b_snapshot["samples"])
+        latest_sensors = samples[-1]["sensors"]
         averaged_sensors = {
             key: round(sum(sample["sensors"][key] for sample in samples) / len(samples), 2)
             for key in latest_sensors
+            if isinstance(latest_sensors[key], (int, float))
         }
-
         return {
-            "vehicleId": control.vehicleId,
-            "windowStart": window_start,
-            "windowEnd": window_end,
-            "symptoms": list(control.symptoms),
+            "vehicleId": track_b_snapshot["vehicleId"],
+            "windowStart": samples[0]["timestamp"],
+            "windowEnd": samples[-1]["timestamp"],
+            "symptoms": list(samples[-1]["symptoms"]),
             "ecuSignals": {
                 "engineLoad": averaged_sensors["engineLoad"],
                 "engineCoolantTemperature": averaged_sensors["engineCoolantTemperature"],
@@ -288,10 +302,10 @@ class SimulatorService:
                 "speedObd": latest_sensors["speedObd"],
                 "throttlePosition": latest_sensors["throttlePosition"],
                 "acceleratorPedalPositionD": latest_sensors["acceleratorPedalPositionD"],
-                "throttle": float(control.throttle),
-                "brake": float(control.brake),
+                "throttle": latest_sensors["driverThrottle"],
+                "brake": latest_sensors["driverBrake"],
             },
-            "scenarioTag": control.faultScenarioId,
+            "scenarioTag": samples[-1]["faultScenarioId"],
         }
 
     def _build_light_telemetry_payload_locked(self, control: ControlCommand, sample: dict[str, Any]) -> dict[str, Any]:
@@ -318,22 +332,14 @@ class SimulatorService:
             with self._lock:
                 self.last_light_telemetry_status = None
                 self.last_light_telemetry_error = str(error)
-            logger.info(
-                "[SIMULATOR] Track A telemetry send failed vehicleId=%s error=%s",
-                payload["vehicleId"],
-                error,
-            )
+            logger.info("[SIMULATOR] Track A telemetry send failed vehicleId=%s error=%s", payload["vehicleId"], error)
             return
 
         with self._lock:
             self.last_light_telemetry_sent_at = datetime.now(timezone.utc).isoformat()
             self.last_light_telemetry_status = status_code
             self.last_light_telemetry_error = None
-        logger.info(
-            "[SIM] Track A light telemetry sent vehicleId=%s response_status=%s",
-            payload["vehicleId"],
-            status_code,
-        )
+        logger.info("[SIM] Track A light telemetry sent vehicleId=%s response_status=%s", payload["vehicleId"], status_code)
 
     def _send_snapshot_payload(self, payload: dict[str, Any]) -> None:
         logger.info(
@@ -348,11 +354,7 @@ class SimulatorService:
             with self._lock:
                 self.last_send_status = None
                 self.last_send_error = str(error)
-            logger.info(
-                "[SIMULATOR] window send failed scenarioId=%s error=%s",
-                payload["scenarioTag"],
-                error,
-            )
+            logger.info("[SIMULATOR] window send failed scenarioId=%s error=%s", payload["scenarioTag"], error)
             return
 
         with self._lock:
@@ -390,23 +392,36 @@ class SimulatorService:
             return response.status
 
     @staticmethod
-    def _sensor_to_public_dict(sensor: SensorState) -> dict[str, float]:
+    def _sensor_to_public_dict(sensor: SensorState, control: ControlCommand) -> dict[str, float]:
         return {
             "engineRpm": round(sensor.engine_rpm, 2),
             "speedObd": round(sensor.speed_obd, 2),
             "throttlePosition": round(sensor.throttle_position, 2),
             "acceleratorPedalPositionD": round(sensor.accelerator_pedal_position_d, 2),
+            "driverThrottle": float(control.throttle),
+            "driverBrake": float(control.brake),
             "engineLoad": round(sensor.engine_load, 2),
+            "voltageObdAdapter": round(sensor.voltage, 2),
             "engineCoolantTemperature": round(sensor.coolant_temp, 2),
             "intakeAirTemperature": round(sensor.intake_air_temp, 2),
-            "fuelFlowRatePerHour": round(sensor.fuel_flow_rate, 2),
+            "fuelFlowRatePerHour": round(sensor.fuel_flow_rate_hour, 2),
+            "fuelFlowRatePerMinute": round(sensor.fuel_flow_rate_minute, 2),
+            "fuelTrimBank1LongTerm": round(sensor.fuel_trim_bank_1_long_term, 2),
+            "fuelTrimBank1ShortTerm": round(sensor.fuel_trim_bank_1_short_term, 2),
+            "engineKwAtTheWheels": round(sensor.engine_kw, 2),
+            "horsepowerAtTheWheels": round(sensor.horsepower, 2),
+            "intakeManifoldPressure": round(sensor.intake_manifold_pressure, 2),
+            "turboBoostVacuumGauge": round(sensor.turbo_boost_vacuum, 2),
+            "gX": round(sensor.g_x, 2),
+            "gY": round(sensor.g_y, 2),
+            "gZ": round(sensor.g_z, 2),
+            "accelerationSensorTotal": round(sensor.acceleration_total, 2),
             "massAirFlowRate": round(sensor.mass_air_flow_rate, 2),
             "egrCommanded": round(sensor.egr_commanded, 2),
             "egrError": round(sensor.egr_error, 2),
             "exhaustPressureBank1": round(sensor.exhaust_pressure_bank1, 2),
             "dpfBank1DeltaPressure": round(sensor.dpf_bank1_delta_pressure, 2),
             "dpfBank1InletTemperature": round(sensor.dpf_bank1_inlet_temp, 2),
-            "intakeManifoldPressure": round(sensor.intake_manifold_pressure, 2),
         }
 
     @staticmethod

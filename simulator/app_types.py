@@ -10,6 +10,21 @@ Gear = Literal["P", "R", "N", "D"]
 ScenarioId = Literal["NORMAL", "SMELL_EXHAUST", "SMELL_BURNING", "SMELL_FUEL"]
 FaultScenarioId = Literal[
     "NORMAL",
+    "COOLANT_LEAK_OVERHEAT",
+    "BELT_SLIP_VOLTAGE_UNSTABLE",
+    "FUEL_SYSTEM_RICH",
+    "EXHAUST_INCOMPLETE_COMBUSTION",
+    "DIESEL_SMOKE_AIR_INTAKE",
+    "BURNING_RUBBER_BELT",
+]
+FaultScenarioInput = Literal[
+    "NORMAL",
+    "COOLANT_LEAK_OVERHEAT",
+    "BELT_SLIP_VOLTAGE_UNSTABLE",
+    "FUEL_SYSTEM_RICH",
+    "EXHAUST_INCOMPLETE_COMBUSTION",
+    "DIESEL_SMOKE_AIR_INTAKE",
+    "BURNING_RUBBER_BELT",
     "DPF_BLOCKAGE",
     "EXHAUST_CATALYST_OVERHEAT",
     "COOLING_DEGRADATION",
@@ -17,32 +32,50 @@ FaultScenarioId = Literal[
 TriggerMode = Literal["AUTO_DETECT", "MANUAL_REQUEST"]
 
 
+LEGACY_FAULT_TO_CANONICAL: dict[str, FaultScenarioId] = {
+    "DPF_BLOCKAGE": "DIESEL_SMOKE_AIR_INTAKE",
+    "EXHAUST_CATALYST_OVERHEAT": "EXHAUST_INCOMPLETE_COMBUSTION",
+    "COOLING_DEGRADATION": "COOLANT_LEAK_OVERHEAT",
+}
+
 FAULT_TO_LEGACY_SCENARIO: dict[FaultScenarioId, ScenarioId] = {
     "NORMAL": "NORMAL",
-    "DPF_BLOCKAGE": "SMELL_EXHAUST",
-    "EXHAUST_CATALYST_OVERHEAT": "SMELL_BURNING",
-    "COOLING_DEGRADATION": "SMELL_BURNING",
+    "COOLANT_LEAK_OVERHEAT": "SMELL_BURNING",
+    "BELT_SLIP_VOLTAGE_UNSTABLE": "SMELL_BURNING",
+    "FUEL_SYSTEM_RICH": "SMELL_FUEL",
+    "EXHAUST_INCOMPLETE_COMBUSTION": "SMELL_EXHAUST",
+    "DIESEL_SMOKE_AIR_INTAKE": "SMELL_EXHAUST",
+    "BURNING_RUBBER_BELT": "SMELL_BURNING",
 }
 
 FAULT_TO_LABEL: dict[FaultScenarioId, str] = {
     "NORMAL": "정상 주행",
-    "DPF_BLOCKAGE": "DPF 막힘",
-    "EXHAUST_CATALYST_OVERHEAT": "배기/촉매 과열",
-    "COOLING_DEGRADATION": "냉각성능 저하",
+    "COOLANT_LEAK_OVERHEAT": "냉각수 누수/엔진 과열 의심",
+    "BELT_SLIP_VOLTAGE_UNSTABLE": "벨트 슬립/전압 불안정 의심",
+    "FUEL_SYSTEM_RICH": "연료 과분사/연소 이상 의심",
+    "EXHAUST_INCOMPLETE_COMBUSTION": "배기 냄새/불완전연소 의심",
+    "DIESEL_SMOKE_AIR_INTAKE": "매연 증가/흡기 이상 의심",
+    "BURNING_RUBBER_BELT": "고무 타는 냄새/벨트 마찰 의심",
 }
 
 LEGACY_TO_FAULT_SCENARIO: dict[ScenarioId, FaultScenarioId] = {
     "NORMAL": "NORMAL",
-    "SMELL_EXHAUST": "DPF_BLOCKAGE",
-    "SMELL_BURNING": "EXHAUST_CATALYST_OVERHEAT",
-    "SMELL_FUEL": "COOLING_DEGRADATION",
+    "SMELL_EXHAUST": "EXHAUST_INCOMPLETE_COMBUSTION",
+    "SMELL_BURNING": "BURNING_RUBBER_BELT",
+    "SMELL_FUEL": "FUEL_SYSTEM_RICH",
 }
+
+
+def normalize_fault_scenario_id(value: str) -> FaultScenarioId:
+    if value in LEGACY_FAULT_TO_CANONICAL:
+        return LEGACY_FAULT_TO_CANONICAL[value]
+    return value  # type: ignore[return-value]
 
 
 class ControlCommand(BaseModel):
     vehicleId: str = Field(min_length=1)
     gear: Gear
-    faultScenarioId: FaultScenarioId | None = None
+    faultScenarioId: FaultScenarioInput | None = None
     symptoms: list[str] = Field(default_factory=list)
     triggerMode: TriggerMode = "MANUAL_REQUEST"
     autoDetectEnabled: bool = False
@@ -54,12 +87,14 @@ class ControlCommand(BaseModel):
 
     @model_validator(mode="after")
     def populate_compatibility_fields(self) -> "ControlCommand":
-        fault_scenario_id = self.faultScenarioId
-        if fault_scenario_id is None:
+        if self.faultScenarioId is None:
             if self.scenarioId is None:
                 raise ValueError("faultScenarioId or scenarioId is required")
             fault_scenario_id = LEGACY_TO_FAULT_SCENARIO[self.scenarioId]
-            self.faultScenarioId = fault_scenario_id
+        else:
+            fault_scenario_id = normalize_fault_scenario_id(self.faultScenarioId)
+
+        self.faultScenarioId = fault_scenario_id
 
         if self.scenarioId is None:
             self.scenarioId = FAULT_TO_LEGACY_SCENARIO[fault_scenario_id]

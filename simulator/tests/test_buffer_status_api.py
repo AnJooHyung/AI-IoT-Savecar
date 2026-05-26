@@ -16,13 +16,10 @@ def test_buffer_status_endpoint_returns_current_state():
         ControlCommand(
             vehicleId="DIESEL-001",
             gear="D",
-            faultScenarioId="DPF_BLOCKAGE",
-            symptoms=["EXHAUST_SMELL"],
+            faultScenarioId="BELT_SLIP_VOLTAGE_UNSTABLE",
+            symptoms=["VIBRATION"],
             triggerMode="MANUAL_REQUEST",
             autoDetectEnabled=False,
-            scenarioId="SMELL_EXHAUST",
-            scenarioLabel="DPF 막힘",
-            scenarioActive=True,
             throttle=45,
             brake=0,
         )
@@ -35,8 +32,8 @@ def test_buffer_status_endpoint_returns_current_state():
     body = response.json()
     assert body["active"] is True
     assert body["vehicleId"] == "DIESEL-001"
-    assert body["scenarioId"] == "SMELL_EXHAUST"
-    assert body["faultScenarioId"] == "DPF_BLOCKAGE"
+    assert body["scenarioId"] == "SMELL_BURNING"
+    assert body["faultScenarioId"] == "BELT_SLIP_VOLTAGE_UNSTABLE"
     assert body["sampleCount"] >= 1
     assert body["snapshotWindowSec"] == 10
     assert body["sampleIntervalSec"] == 1

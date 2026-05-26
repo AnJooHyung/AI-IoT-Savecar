@@ -20,14 +20,14 @@ def test_default_control_latest_state():
     assert response.json() == {
         "vehicleId": "DIESEL-001",
         "gear": "D",
-        "faultScenarioId": "DPF_BLOCKAGE",
-        "symptoms": ["EXHAUST_SMELL"],
+        "faultScenarioId": "NORMAL",
+        "symptoms": [],
         "triggerMode": "MANUAL_REQUEST",
         "autoDetectEnabled": False,
-        "scenarioId": "SMELL_EXHAUST",
-        "scenarioLabel": "DPF 막힘",
-        "scenarioActive": True,
-        "throttle": 45,
+        "scenarioId": "NORMAL",
+        "scenarioLabel": "정상 주행",
+        "scenarioActive": False,
+        "throttle": 25,
         "brake": 0,
     }
 
@@ -36,8 +36,8 @@ def test_control_updates_latest_state_and_driving_state():
     payload = {
         "vehicleId": "DIESEL-001",
         "gear": "P",
-        "faultScenarioId": "NORMAL",
-        "symptoms": [],
+        "faultScenarioId": "COOLANT_LEAK_OVERHEAT",
+        "symptoms": ["BURNING_SMELL"],
         "triggerMode": "AUTO_DETECT",
         "autoDetectEnabled": True,
         "throttle": 20,
@@ -56,9 +56,9 @@ def test_control_updates_latest_state_and_driving_state():
     assert latest.status_code == 200
     assert latest.json() == {
         **payload,
-        "scenarioId": "NORMAL",
-        "scenarioLabel": "정상 주행",
-        "scenarioActive": False,
+        "scenarioId": "SMELL_BURNING",
+        "scenarioLabel": "냉각수 누수/엔진 과열 의심",
+        "scenarioActive": True,
     }
 
     driving = client.get("/simulator/driving-state")
@@ -67,6 +67,29 @@ def test_control_updates_latest_state_and_driving_state():
     assert driving.json()["gear"] == "P"
     assert driving.json()["speed"] == 0
     assert driving.json()["rpm"] == 850
+
+
+def test_legacy_fault_scenario_is_normalized_to_new_fault_id():
+    response = client.post(
+        "/control",
+        json={
+            "vehicleId": "DIESEL-001",
+            "gear": "D",
+            "faultScenarioId": "COOLING_DEGRADATION",
+            "symptoms": [],
+            "triggerMode": "MANUAL_REQUEST",
+            "autoDetectEnabled": False,
+            "throttle": 30,
+            "brake": 0,
+        },
+    )
+
+    assert response.status_code == 200
+
+    latest = client.get("/control/latest")
+    assert latest.status_code == 200
+    assert latest.json()["faultScenarioId"] == "COOLANT_LEAK_OVERHEAT"
+    assert latest.json()["scenarioLabel"] == "냉각수 누수/엔진 과열 의심"
 
 
 def test_cors_preflight_for_control():

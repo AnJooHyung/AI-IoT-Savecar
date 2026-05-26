@@ -63,14 +63,14 @@ CORS_ORIGINS = [
 DEFAULT_CONTROL = ControlCommand(
     vehicleId="DIESEL-001",
     gear="D",
-    faultScenarioId="DPF_BLOCKAGE",
-    symptoms=["EXHAUST_SMELL"],
+    faultScenarioId="NORMAL",
+    symptoms=[],
     triggerMode="MANUAL_REQUEST",
     autoDetectEnabled=False,
-    scenarioId="SMELL_EXHAUST",
-    scenarioLabel="DPF 막힘",
-    scenarioActive=True,
-    throttle=45,
+    scenarioId="NORMAL",
+    scenarioLabel="정상 주행",
+    scenarioActive=False,
+    throttle=25,
     brake=0,
 )
 
