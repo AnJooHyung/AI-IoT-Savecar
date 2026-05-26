@@ -12,15 +12,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /**
- * AI/stub 진단 결과를 dashboard 최종 표시 모델로 바꾸는 mapper다.
- *
- * <p>이 레이어에서 하는 일은 세 가지다.</p>
- *
- * <ul>
- *     <li>원인 후보와 증거 신호를 dashboard 전용 구조로 변환한다.</li>
- *     <li>scenario id, signal 이름, fallback 문구를 한국어로 정리한다.</li>
- *     <li>GPT 가이드가 없는 경우에도 dashboard가 바로 표시할 수 있는 기본 문구를 채운다.</li>
- * </ul>
+ * Converts backend diagnosis results into the dashboard-facing diagnosis payload.
  */
 @Component
 public class DashboardDiagnosisMapper {
@@ -53,10 +45,10 @@ public class DashboardDiagnosisMapper {
                     new DiagnosisSolutionView(
                             primaryCause,
                             causes.isEmpty() ? anomalyProbability : causes.get(0).probability(),
-                            blankToDefault(guidance.driverExplanation(), "과도한 가속을 피하고 차량 상태를 먼저 확인해 주세요."),
-                            joinActions(guidance.recommendedActions(), "무리한 주행을 줄이고 점검 일정을 확인하세요."),
-                            joinActions(guidance.recommendedActions(), "배기, 흡기, 냉각 계통 중심으로 우선 점검하세요."),
-                            blankToDefault(guidance.estimatedCost(), "정비소 점검 후 비용 산정"),
+                            blankToDefault(guidance.driverExplanation(), "과도한 가속을 줄이고 차량 상태를 먼저 확인해 주세요."),
+                            joinActions(guidance.recommendedActions(), "무리한 주행을 줄이고 가까운 정비 일정에 맞춰 점검해 주세요."),
+                            joinActions(guidance.recommendedActions(), "배기, 흡기, 냉각 계통을 우선 점검해 주세요."),
+                            blankToDefault(guidance.estimatedCost(), "정비소 점검 및 정비 예상 비용"),
                             buildEvidenceTags(evidence, causes)
                     )
             );
@@ -80,17 +72,13 @@ public class DashboardDiagnosisMapper {
                         anomalyProbability,
                         "현재와 같은 운행 상태를 유지하세요.",
                         "즉시 정비는 필요하지 않습니다.",
-                        "정기 점검 주기에 맞춰 확인하세요.",
+                        "정기 점검 주기에 맞춰 확인해 주세요.",
                         "즉시 정비 비용 없음",
                         List.of()
                 )
         );
     }
 
-    /**
-     * 원인 후보는 simulator/AI 쪽 코드와 dashboard 표시 명칭이 다를 수 있으므로
-     * 여기서 최종 사용자 문구로 정리한다.
-     */
     private List<DiagnosisCauseView> mapCauses(List<CauseCandidate> causeCandidates) {
         if (causeCandidates == null) {
             return List.of();
@@ -106,10 +94,6 @@ public class DashboardDiagnosisMapper {
                 .toList();
     }
 
-    /**
-     * evidence는 dashboard의 "이상 근거" 카드에 그대로 보이므로
-     * 신호 이름도 한국어로 바꿔서 전달한다.
-     */
     private List<DiagnosisEvidenceView> mapEvidence(List<EvidenceItem> evidenceItems) {
         if (evidenceItems == null) {
             return List.of();
@@ -123,7 +107,7 @@ public class DashboardDiagnosisMapper {
                         item.baselineValue() == null ? null : "기준값 " + formatNumber(item.baselineValue()),
                         item.deviation() == null
                                 ? "기준값 비교 정보 없음"
-                                : "기준 대비 편차 " + formatNumber(item.deviation())
+                                : "기준 대비 차이 " + formatNumber(item.deviation())
                 ))
                 .toList();
     }
@@ -207,17 +191,21 @@ public class DashboardDiagnosisMapper {
     private String localizeSignalLabel(String signalName) {
         String normalized = signalName == null ? "" : signalName.trim();
         return switch (normalized) {
+            case "egrCommanded" -> "EGR 목표값";
             case "egrError" -> "EGR 오차";
             case "dpfBank1DeltaPressure" -> "DPF 차압";
             case "exhaustPressureBank1" -> "배기 압력";
             case "engineLoad" -> "엔진 부하";
-            case "coolantTemp" -> "냉각수 온도";
-            case "intakeAirTemp" -> "흡기 온도";
-            case "fuelFlowRate" -> "연료 유량";
+            case "coolantTemp", "engineCoolantTemperature" -> "냉각수 온도";
+            case "intakeAirTemp", "intakeAirTemperature" -> "흡기 온도";
+            case "fuelFlowRate", "fuelFlowRatePerHour" -> "연료 유량";
             case "throttlePosition" -> "스로틀 개도";
             case "intakeManifoldPressure" -> "흡기 매니폴드 압력";
-            case "rpm" -> "RPM";
-            case "speed" -> "속도";
+            case "rpm", "engineRpm" -> "RPM";
+            case "speed", "speedObd" -> "속도";
+            case "dpfBank1InletTemperature" -> "DPF 입구 온도";
+            case "massAirFlowRate" -> "공기 유량";
+            case "acceleratorPedalPositionD" -> "가속 페달 위치";
             default -> normalized;
         };
     }

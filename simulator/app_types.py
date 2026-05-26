@@ -112,40 +112,54 @@ class BufferStatusResponse(BaseModel):
     lastSendError: str | None
 
 
-class LegacyEcuSignalsPayload(BaseModel):
+class RawSignalsPayload(BaseModel):
+    engineRpm: float
+    speedObd: float
     engineLoad: float
     engineCoolantTemperature: float
     intakeAirTemperature: float
     fuelFlowRatePerHour: float
-    massAirFlowRate: float
+    throttlePosition: float
+    intakeManifoldPressure: float
+
+
+class DerivedSignalsPayload(BaseModel):
     egrCommanded: float
     egrError: float
     exhaustPressureBank1: float
     dpfBank1DeltaPressure: float
     dpfBank1InletTemperature: float
-    intakeManifoldPressure: float
-
-
-class LegacyNodeSignalsPayload(BaseModel):
-    engineRpm: float
-    speedObd: float
-    throttlePosition: float
+    massAirFlowRate: float
     acceleratorPedalPositionD: float
+
+
+class ControlSnapshotPayload(BaseModel):
+    gear: Gear
     throttle: float
     brake: float
 
 
-class LegacyTrackBWindowPayload(BaseModel):
+class EcuWindowSamplePayload(BaseModel):
+    timestamp: str
+    rawSignals: RawSignalsPayload
+    derivedSignals: DerivedSignalsPayload
+    control: ControlSnapshotPayload
+
+
+class EcuWindowPayload(BaseModel):
     vehicleId: str
+    windowId: str
     windowStart: str
     windowEnd: str
-    ecuSignals: LegacyEcuSignalsPayload
-    nodeSignals: LegacyNodeSignalsPayload
+    sampleIntervalSec: int
     scenarioTag: str
+    faultScenarioId: FaultScenarioId
+    symptoms: list[str] = Field(default_factory=list)
+    samples: list[EcuWindowSamplePayload]
 
 
 class DiagnosisWindowResponse(BaseModel):
     available: bool
-    window: LegacyTrackBWindowPayload | None
+    window: EcuWindowPayload | None
     capturedAt: str | None
     gearAtCapture: Literal["R", "N", "D"] | None

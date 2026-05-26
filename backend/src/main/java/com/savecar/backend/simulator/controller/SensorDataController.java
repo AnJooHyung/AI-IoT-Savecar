@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.savecar.backend.common.ApiPaths;
 import com.savecar.backend.diagnosis.DiagnosisOrchestrationService;
-import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
+import com.savecar.backend.simulator.dto.EcuWindowRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -16,10 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * simulator가 자동 진단용 Track B payload를 backend로 보낼 때 들어오는 진입점이다.
+ * Entry point for simulator Track B payloads.
  *
- * <p>현재는 legacy averaged payload와 newer snapshot payload를 둘 다 받아서
- * simulator 구현 차이를 backend가 흡수한다.</p>
+ * <p>The main Track B contract is now sequence-based {@link EcuWindowRequest}. The older
+ * simulator snapshot contract is still accepted when the payload has a {@code source}
+ * field, because it targets the AI-style snapshot path rather than the main Track B flow.</p>
  */
 @RestController
 public class SensorDataController {
@@ -38,30 +39,21 @@ public class SensorDataController {
         this.validator = validator;
     }
 
-    /**
-     * payload 모양에 따라 자동 진단 경로를 분기한다.
-     *
-     * <p>`samples` 필드가 있으면 newer snapshot payload로 보고,
-     * 없으면 legacy Track B payload로 처리한다.</p>
-     */
     @PostMapping({ApiPaths.SENSOR_DATA, ApiPaths.DIAGNOSIS_BASE + ApiPaths.TRACK_B_AUTO})
     public ResponseEntity<Void> ingestSensorData(@RequestBody JsonNode payload) {
-        if (payload.has("samples")) {
+        if (payload.has("source")) {
             SimulatorSnapshotRequest request = objectMapper.convertValue(payload, SimulatorSnapshotRequest.class);
             validate(request);
             diagnosisOrchestrationService.handleSimulatorSnapshot(request);
             return ResponseEntity.accepted().build();
         }
 
-        LegacyTrackBRequest request = objectMapper.convertValue(payload, LegacyTrackBRequest.class);
+        EcuWindowRequest request = objectMapper.convertValue(payload, EcuWindowRequest.class);
         validate(request);
-        diagnosisOrchestrationService.handleLegacyTrackBRequest(request);
+        diagnosisOrchestrationService.handleEcuWindowRequest(request);
         return ResponseEntity.accepted().build();
     }
 
-    /**
-     * simulator payload의 validation 제약을 직접 검사한다.
-     */
     private <T> void validate(T request) {
         var violations = validator.validate(request);
         if (!violations.isEmpty()) {

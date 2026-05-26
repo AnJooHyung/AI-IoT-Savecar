@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
  */
 public record SimulatorDiagnosisWindow(
         boolean available,
-        @Valid LegacyTrackBRequest window,
+        @Valid EcuWindowRequest window,
         OffsetDateTime capturedAt,
         String gearAtCapture
 ) {

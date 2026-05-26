@@ -18,8 +18,16 @@ export const SelfCheckScreen = ({
   currentQuestionIndex,
   onAnswer,
 }: SelfCheckScreenProps) => {
-  const question = diagnosis.checklist[currentQuestionIndex];
-  const [activeInsight, setActiveInsight] = useState<"evidence" | "causes">("evidence");
+  const question =
+    diagnosis.checklist[currentQuestionIndex] ??
+    diagnosis.checklist[0] ?? {
+      id: "fallback-check",
+      question:
+        "상세 점검 질문을 불러오는 중입니다. 잠시 후 다시 확인해 주세요.",
+    };
+  const [activeInsight, setActiveInsight] = useState<"evidence" | "causes">(
+    "evidence",
+  );
   const showingEvidence = activeInsight === "evidence";
 
   return (
@@ -63,7 +71,7 @@ export const SelfCheckScreen = ({
                 {showingEvidence ? (
                   <EvidenceList
                     evidence={diagnosis.evidence}
-                    fallbackMessage="감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터를 동기화한 뒤 다시 확인해 주세요."
+                    fallbackMessage="감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터가 도착한 뒤 다시 확인해 주세요."
                   />
                 ) : (
                   <CauseRanking causes={diagnosis.causes} />

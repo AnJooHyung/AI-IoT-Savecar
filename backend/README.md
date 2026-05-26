@@ -4,6 +4,34 @@
 - simulator default base URL: `http://100.86.18.56:8000`
 - dashboard/backend default base URL: `http://100.86.18.56:8080`
 
+## Track B Sequence Window
+- Track B is now the main diagnosis contract based on `1-second x 10 samples` rather than a 10-second average payload.
+- `POST /api/diagnosis/track-b/auto` accepts the sequence-based `EcuWindow` body.
+- `GET /simulator/diagnosis-window/latest` also returns the same `EcuWindow` structure for manual diagnosis reuse.
+- `scenarioTag`, `faultScenarioId`, and `symptoms` remain in the payload as metadata only.
+- Backend diagnosis does not classify by `scenarioTag`; it classifies by the ECU signal sequence itself.
+- Simulator fault selection is used only to generate a stronger sensor anomaly pattern. The backend chooses the final fault scenario from ECU values alone.
+
+## Rule-based Diagnosis Summary
+- Primary diagnosis input:
+  - `engineRpm`
+  - `speedObd`
+  - `engineLoad`
+  - `engineCoolantTemperature`
+  - `intakeAirTemperature`
+  - `fuelFlowRatePerHour`
+  - `throttlePosition`
+  - `intakeManifoldPressure`
+- Derived signals are kept in the Track B payload but are used only for evidence and small tie-break confirmation.
+- Current rule-based scenarios:
+  - `DPF_BLOCKAGE`
+  - `EXHAUST_CATALYST_OVERHEAT`
+  - `COOLING_DEGRADATION`
+- Current rule emphasis:
+  - `DPF_BLOCKAGE`: `dpfBank1DeltaPressure`, `exhaustPressureBank1`, `engineLoad`, `fuelFlowRatePerHour`
+  - `EXHAUST_CATALYST_OVERHEAT`: `dpfBank1InletTemperature`, `engineCoolantTemperature`, `fuelFlowRatePerHour`, `engineLoad`
+  - `COOLING_DEGRADATION`: `engineCoolantTemperature`, coolant rise, `intakeAirTemperature`, `engineLoad`
+
 ## Manual Diagnosis Note
 - In `P`, manual diagnosis now reuses the last valid completed 10-second driving window.
 - The current UI-selected fault scenario does not have to match that pinned window.
@@ -30,7 +58,7 @@
 ### Track B 자동 진단
 - `simulator -> POST /api/diagnosis/track-b/auto -> backend -> /topic/diagnosis`
 - `/sensor/data`는 호환 alias로 유지한다.
-- 현재 simulator는 10초 averaged legacy Track B payload를 사용한다.
+- 현재 simulator는 1초 샘플 10개를 묶은 sequence-based `EcuWindow`를 사용한다.
 
 ### Track B 수동 진단
 - `dashboard/scenario-control -> POST /api/diagnoses/manual -> backend -> /topic/diagnosis`

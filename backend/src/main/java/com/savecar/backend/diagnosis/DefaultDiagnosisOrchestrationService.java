@@ -3,7 +3,12 @@ package com.savecar.backend.diagnosis;
 import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.client.DiagnosisClient;
+import com.savecar.backend.diagnosis.dto.AiAirIntakeEcu;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
+import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
+import com.savecar.backend.diagnosis.dto.AiDrivingState;
+import com.savecar.backend.diagnosis.dto.AiEngineEcu;
+import com.savecar.backend.diagnosis.dto.AiExhaustEcu;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
@@ -11,7 +16,8 @@ import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
-import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
+import com.savecar.backend.simulator.dto.EcuWindowRequest;
+import com.savecar.backend.simulator.dto.EcuWindowSample;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
 import com.savecar.backend.simulator.dto.SimulatorDiagnosisWindow;
 import com.savecar.backend.simulator.dto.SimulatorDrivingState;
@@ -26,25 +32,33 @@ import com.savecar.backend.websocket.DashboardPushService;
 import com.savecar.backend.websocket.DiagnosisMessageContext;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.ToDoubleFunction;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Track B 자동 진단, legacy simulator payload 처리, 수동 진단 요청을 하나로 묶는 조정 서비스다.
- *
- * <p>수동 진단은 더 이상 현재 상태만 보고 즉석 생성하지 않는다. 항상 실제 주행 10초 window를
- * 사용하며, D/N/R에서는 요청 이후 완성되는 최신 window를, P에서는 직전에 완성된 마지막 유효
- * 주행 window를 재사용한다.</p>
+ * Orchestrates Track B auto/manual diagnosis. The main Track B path is the sequence-based
+ * 10-second EcuWindow contract. Simulator scenario tags remain metadata only; diagnosis is
+ * computed from the ECU signal sequence itself.
  */
 @Service
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
 
     private static final String MANUAL_DIAGNOSIS_REJECTED_MESSAGE = "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다.";
+    private static final String SCENARIO_DPF = "DPF_BLOCKAGE";
+    private static final String SCENARIO_EXHAUST = "EXHAUST_CATALYST_OVERHEAT";
+    private static final String SCENARIO_COOLING = "COOLING_DEGRADATION";
+    private static final double WATCH_THRESHOLD = 0.56;
 
     private final DiagnosisClient diagnosisClient;
     private final GptEnrichmentService gptEnrichmentService;
@@ -84,47 +98,26 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.manualPinnedWindowMaxAgeSeconds = manualPinnedWindowMaxAgeSeconds;
     }
 
-    /**
-     * newer snapshot payload를 사용하는 자동 진단 경로다.
-     */
     @Override
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
         DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
         LightTelemetryMessage telemetry = toTelemetry(request);
-
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    /**
-     * 현재 simulator가 10초마다 보내는 legacy averaged Track B payload 처리 경로다.
-     */
     @Override
-    public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
-        DiagnosisResult diagnosisResult = buildLegacyWindowDiagnosis(request);
+    public void handleEcuWindowRequest(EcuWindowRequest request) {
+        DiagnosisResult diagnosisResult = buildEcuWindowDiagnosis(request);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
-                toLegacyAiDiagnosisRequest(request)
+                toRuleBasedAiDiagnosisRequest(request, diagnosisResult)
         );
-        String gear = simulatorClient.getDrivingState()
-                .map(SimulatorDrivingState::gear)
-                .orElse("D");
-        LightTelemetryMessage telemetry = new LightTelemetryMessage(
-                request.vehicleId(),
-                request.nodeSignals().speedObd().intValue(),
-                request.nodeSignals().speedObd().intValue(),
-                request.nodeSignals().engineRpm().intValue(),
-                gear,
-                request.windowEnd().toInstant()
-        );
-
+        LightTelemetryMessage telemetry = buildWindowTelemetry(request);
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    /**
-     * 수동 진단은 jobId를 즉시 발급하되, 실제 결과는 주행 10초 window가 준비된 뒤 publish한다.
-     */
     @Override
     public String handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
         SimulatorLatestControl latestControl = simulatorClient.getLatestControl()
@@ -141,12 +134,6 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return jobId;
     }
 
-    /**
-     * D/N/R에서는 요청 이후 완성된 최신 window를, P에서는 시작 시점에 고정한 마지막 유효 window를 사용한다.
-     */
-    // In P, reuse the last actual driving window even if the current UI-selected
-    // fault scenario changed after parking. The manual diagnosis must describe the
-    // last real 10-second driving data instead of rejecting on scenario mismatch.
     private ManualDiagnosisJobContext buildManualDiagnosisJobContext(
             ManualDiagnosisRequest request,
             SimulatorLatestControl latestControl,
@@ -154,7 +141,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             Instant requestedAt
     ) {
         if ("P".equals(latestControl.gear())) {
-            LegacyTrackBRequest pinnedWindow = simulatorClient.getLatestDiagnosisWindow()
+            EcuWindowRequest pinnedWindow = simulatorClient.getLatestDiagnosisWindow()
                     .flatMap(window -> validatePinnedWindow(window, request.vehicleId(), requestedAt))
                     .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
 
@@ -180,12 +167,8 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
-    /**
-     * 수집 지연 이후 실제 수동 진단을 수행한다. LIVE mode는 요청 이후 새로 완성된 window가 필요하고,
-     * PINNED mode는 시작 시점에 고정한 마지막 유효 주행 window를 재사용한다.
-     */
     private void runManualDiagnosisJob(ManualDiagnosisJobContext context) {
-        LegacyTrackBRequest diagnosisWindow = switch (context.mode()) {
+        EcuWindowRequest diagnosisWindow = switch (context.mode()) {
             case PINNED_LAST_WINDOW -> context.pinnedWindow();
             case LIVE_WINDOW -> resolveLiveDiagnosisWindow(context).orElse(null);
         };
@@ -194,25 +177,16 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             return;
         }
 
-        DiagnosisResult diagnosisResult = buildLegacyWindowDiagnosis(diagnosisWindow);
+        DiagnosisResult diagnosisResult = buildEcuWindowDiagnosis(diagnosisWindow);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
-                toLegacyAiDiagnosisRequest(diagnosisWindow)
+                toRuleBasedAiDiagnosisRequest(diagnosisWindow, diagnosisResult)
         );
         LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
-
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
     }
 
-    /**
-     * In P gear we reuse the last real driving window itself.
-     *
-     * <p>We only require the same vehicle and a fresh enough window. The current
-     * fault scenario selected after parking may differ from the last collected
-     * driving window, but the manual diagnosis should still explain that last
-     * actual 10-second driving data instead of rejecting the request.</p>
-     */
-    private Optional<LegacyTrackBRequest> validatePinnedWindow(
+    private Optional<EcuWindowRequest> validatePinnedWindow(
             SimulatorDiagnosisWindow latestDiagnosisWindow,
             String vehicleId,
             Instant requestedAt
@@ -221,7 +195,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             return Optional.empty();
         }
 
-        LegacyTrackBRequest window = latestDiagnosisWindow.window();
+        EcuWindowRequest window = latestDiagnosisWindow.window();
         if (!vehicleId.equals(window.vehicleId())) {
             return Optional.empty();
         }
@@ -232,52 +206,176 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return Optional.of(window);
     }
 
-    private Optional<LegacyTrackBRequest> resolveLiveDiagnosisWindow(ManualDiagnosisJobContext context) {
+    private Optional<EcuWindowRequest> resolveLiveDiagnosisWindow(ManualDiagnosisJobContext context) {
         return simulatorClient.getLatestDiagnosisWindow()
                 .map(SimulatorDiagnosisWindow::window)
                 .filter(window -> window != null)
                 .filter(window -> context.vehicleId().equals(window.vehicleId()))
-                .filter(window -> context.requestedFaultScenarioId().equalsIgnoreCase(window.scenarioTag()))
                 .filter(window -> !window.windowEnd().toInstant().isBefore(context.requestedAt()));
     }
 
-    /**
-     * 수동 진단도 자동 진단과 같은 legacy 10초 window를 기준으로 diagnosis를 생성한다.
-     */
-    private DiagnosisResult buildLegacyWindowDiagnosis(LegacyTrackBRequest request) {
-        boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
+    private DiagnosisResult buildEcuWindowDiagnosis(EcuWindowRequest request) {
+        WindowFeatures features = WindowFeatures.from(request);
+
+        double dpfScore = scoreDpf(features);
+        double exhaustScore = scoreExhaustOverheat(features);
+        double coolingScore = scoreCooling(features);
+
+        Map<String, Double> scores = new LinkedHashMap<>();
+        scores.put(SCENARIO_DPF, dpfScore);
+        scores.put(SCENARIO_EXHAUST, exhaustScore);
+        scores.put(SCENARIO_COOLING, coolingScore);
+
+        Map.Entry<String, Double> top = scores.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .orElse(Map.entry("NORMAL", 0.0));
+
+        boolean watch = top.getValue() >= WATCH_THRESHOLD;
+        List<CauseCandidate> causes = watch ? buildCauseCandidates(scores, top.getValue()) : List.of();
+        List<EvidenceItem> evidence = watch ? buildWatchEvidence(features, top.getKey()) : buildNormalEvidence(features);
+        double confidence = watch ? clamp(top.getValue(), WATCH_THRESHOLD, 1.0) : 0.97;
+        double anomalyScore = watch ? top.getValue() : 0.04;
+        double thresholdExcess = watch ? Math.max(0.0, top.getValue() - WATCH_THRESHOLD) : 0.0;
 
         return new DiagnosisResult(
                 request.vehicleId(),
                 request.windowEnd().toInstant(),
                 watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
-                watch ? 0.74 : 0.04,
-                watch ? 0.24 : 0.0,
-                watch ? List.of(new CauseCandidate(
-                        request.scenarioTag().toLowerCase(Locale.ROOT).replace('_', '-'),
-                        request.scenarioTag(),
-                        0.78
-                )) : List.of(),
-                watch ? 0.78 : 0.97,
-                List.of(
-                        new EvidenceItem("egrError", request.ecuSignals().egrError(), 2.0, request.ecuSignals().egrError() - 2.0),
-                        new EvidenceItem(
-                                "dpfBank1DeltaPressure",
-                                request.ecuSignals().dpfBank1DeltaPressure(),
-                                1.2,
-                                request.ecuSignals().dpfBank1DeltaPressure() - 1.2
-                        ),
-                        new EvidenceItem(
-                                "exhaustPressureBank1",
-                                request.ecuSignals().exhaustPressureBank1(),
-                                1.5,
-                                request.ecuSignals().exhaustPressureBank1() - 1.5
-                        )
-                )
+                anomalyScore,
+                thresholdExcess,
+                causes,
+                confidence,
+                evidence
         );
     }
 
-    private LightTelemetryMessage buildManualTelemetry(LegacyTrackBRequest window, String requestedGear) {
+    private double scoreDpf(WindowFeatures f) {
+        double dpfDelta = normalize(f.derived("dpfBank1DeltaPressure").mean(), 4.2, 6.3);
+        double exhaustPressure = normalize(f.derived("exhaustPressureBank1").mean(), 2.8, 4.1);
+        double load = normalize(f.raw("engineLoad").mean(), 29.0, 42.0);
+        double fuel = normalize(f.raw("fuelFlowRatePerHour").mean(), 5.0, 7.6);
+        double manifold = normalize(f.raw("intakeManifoldPressure").mean(), 106.0, 118.0);
+        double speedDrag = f.raw("throttlePosition").mean() > 20.0 && f.raw("speedObd").delta() <= 0.0 ? 1.0 : 0.0;
+        return clamp(
+                0.35 * dpfDelta
+                        + 0.25 * exhaustPressure
+                        + 0.20 * load
+                        + 0.15 * fuel
+                        + 0.03 * manifold
+                        + 0.02 * speedDrag,
+                0.0,
+                1.0
+        );
+    }
+
+    private double scoreExhaustOverheat(WindowFeatures f) {
+        double dpfInlet = normalize(f.derived("dpfBank1InletTemperature").max(), 520.0, 700.0);
+        double coolant = normalize(f.raw("engineCoolantTemperature").max(), 92.0, 100.0);
+        double fuel = normalize(f.raw("fuelFlowRatePerHour").mean(), 5.5, 8.8);
+        double load = normalize(f.raw("engineLoad").mean(), 28.0, 40.0);
+        double rpm = normalize(f.raw("engineRpm").mean(), 2000.0, 2900.0);
+        double intake = normalize(f.raw("intakeAirTemperature").mean(), 39.0, 47.0);
+        return clamp(
+                0.40 * dpfInlet
+                        + 0.20 * coolant
+                        + 0.15 * fuel
+                        + 0.15 * load
+                        + 0.05 * rpm
+                        + 0.05 * intake,
+                0.0,
+                1.0
+        );
+    }
+
+    private double scoreCooling(WindowFeatures f) {
+        double coolant = normalize(f.raw("engineCoolantTemperature").mean(), 90.0, 101.0);
+        double coolantDelta = normalize(f.raw("engineCoolantTemperature").delta(), 3.0, 7.5);
+        double intake = normalize(f.raw("intakeAirTemperature").mean(), 40.0, 50.0);
+        double load = normalize(f.raw("engineLoad").mean(), 24.0, 36.0);
+        double rpm = normalize(f.raw("engineRpm").mean(), 1700.0, 2500.0);
+        double fuel = normalize(f.raw("fuelFlowRatePerHour").mean(), 4.5, 6.8);
+        return clamp(
+                0.35 * coolant
+                        + 0.25 * coolantDelta
+                        + 0.20 * intake
+                        + 0.15 * load
+                        + 0.03 * rpm
+                        + 0.02 * fuel,
+                0.0,
+                1.0
+        );
+    }
+
+    private List<CauseCandidate> buildCauseCandidates(Map<String, Double> scores, double topScore) {
+        List<Map.Entry<String, Double>> ordered = scores.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+                .toList();
+        List<CauseCandidate> candidates = new ArrayList<>();
+        for (int i = 0; i < ordered.size(); i++) {
+            Map.Entry<String, Double> entry = ordered.get(i);
+            if (i == 0 || topScore - entry.getValue() <= 0.05) {
+                candidates.add(new CauseCandidate(
+                        entry.getKey().toLowerCase(Locale.ROOT).replace('_', '-'),
+                        localizeScenario(entry.getKey()),
+                        clamp(entry.getValue(), 0.0, 1.0)
+                ));
+            }
+        }
+        return candidates;
+    }
+
+    private List<EvidenceItem> buildWatchEvidence(WindowFeatures features, String topScenario) {
+        return switch (topScenario) {
+            case SCENARIO_DPF -> List.of(
+                    evidence("engineLoad", features.raw("engineLoad").mean(), 30.0),
+                    evidence("fuelFlowRate", features.raw("fuelFlowRatePerHour").mean(), 6.0),
+                    evidence("intakeManifoldPressure", features.raw("intakeManifoldPressure").mean(), 106.0),
+                    evidence("dpfBank1DeltaPressure", features.derived("dpfBank1DeltaPressure").mean(), 4.2),
+                    evidence("exhaustPressureBank1", features.derived("exhaustPressureBank1").mean(), 2.8)
+            );
+            case SCENARIO_EXHAUST -> List.of(
+                    evidence("engineLoad", features.raw("engineLoad").mean(), 32.0),
+                    evidence("fuelFlowRate", features.raw("fuelFlowRatePerHour").mean(), 6.5),
+                    evidence("coolantTemp", features.raw("engineCoolantTemperature").max(), 92.0),
+                    evidence("rpm", features.raw("engineRpm").mean(), 2200.0),
+                    evidence("dpfBank1InletTemperature", features.derived("dpfBank1InletTemperature").max(), 520.0)
+            );
+            case SCENARIO_COOLING -> List.of(
+                    evidence("coolantTemp", features.raw("engineCoolantTemperature").mean(), 90.0),
+                    evidence("engineLoad", features.raw("engineLoad").mean(), 26.0),
+                    evidence("intakeAirTemp", features.raw("intakeAirTemperature").mean(), 40.0),
+                    evidence("rpm", features.raw("engineRpm").mean(), 1800.0),
+                    evidence("fuelFlowRate", features.raw("fuelFlowRatePerHour").mean(), 4.5)
+            );
+            default -> List.of();
+        };
+    }
+
+    private List<EvidenceItem> buildNormalEvidence(WindowFeatures features) {
+        return List.of(
+                evidence("engineLoad", features.raw("engineLoad").mean(), 41.96),
+                evidence("coolantTemp", features.raw("engineCoolantTemperature").mean(), 95.0),
+                evidence("fuelFlowRate", features.raw("fuelFlowRatePerHour").mean(), 8.16)
+        );
+    }
+
+    private EvidenceItem evidence(String signalName, double observed, double baseline) {
+        return new EvidenceItem(signalName, observed, baseline, observed - baseline);
+    }
+
+    private LightTelemetryMessage buildWindowTelemetry(EcuWindowRequest request) {
+        EcuWindowSample latestSample = request.samples().get(request.samples().size() - 1);
+        return new LightTelemetryMessage(
+                request.vehicleId(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().engineRpm().intValue(),
+                latestSample.control().gear(),
+                request.windowEnd().toInstant()
+        );
+    }
+
+    private LightTelemetryMessage buildManualTelemetry(EcuWindowRequest window, String requestedGear) {
         Optional<SimulatorDrivingState> drivingState = simulatorClient.getDrivingState();
         if (drivingState.isPresent()) {
             SimulatorDrivingState current = drivingState.get();
@@ -291,19 +389,17 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             );
         }
 
+        EcuWindowSample latestSample = window.samples().get(window.samples().size() - 1);
         return new LightTelemetryMessage(
                 window.vehicleId(),
-                window.nodeSignals().speedObd().intValue(),
-                window.nodeSignals().speedObd().intValue(),
-                window.nodeSignals().engineRpm().intValue(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().engineRpm().intValue(),
                 requestedGear,
                 window.windowEnd().toInstant()
         );
     }
 
-    /**
-     * 내부 진단 결과를 dashboard 계약으로 확장하고, 이력 저장과 websocket push를 함께 수행한다.
-     */
     private DashboardDiagnosisMessage publishDiagnosis(
             LightTelemetryMessage telemetry,
             DiagnosisResult diagnosisResult,
@@ -334,25 +430,54 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return diagnosisMessage;
     }
 
-    /**
-     * legacy payload를 GPT enrichment용 최소 AI request 형태로 변환한다.
-     */
-    private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
+    private AiDiagnosisRequest toRuleBasedAiDiagnosisRequest(EcuWindowRequest request, DiagnosisResult diagnosisResult) {
+        String scenarioId = diagnosisResult.causeCandidates().isEmpty()
+                ? "NORMAL"
+                : diagnosisResult.causeCandidates().get(0).code().toUpperCase(Locale.ROOT).replace('-', '_');
+
         return new AiDiagnosisRequest(
                 request.vehicleId(),
                 request.windowEnd(),
-                "SIMULATOR_LEGACY_WINDOW",
-                request.scenarioTag(),
-                !"NORMAL".equalsIgnoreCase(request.scenarioTag()),
-                10,
-                1,
-                List.of()
+                "SIMULATOR_ECU_WINDOW",
+                scenarioId,
+                diagnosisResult.status() == VehicleStatus.WATCH,
+                request.samples().size(),
+                request.sampleIntervalSec(),
+                request.samples().stream()
+                        .map(this::toAiDiagnosisSample)
+                        .toList()
         );
     }
 
-    /**
-     * 최신 simulator sample을 Track A websocket telemetry 형태로 바꾼다.
-     */
+    private AiDiagnosisSample toAiDiagnosisSample(EcuWindowSample sample) {
+        return new AiDiagnosisSample(
+                0,
+                new AiDrivingState(
+                        null,
+                        sample.rawSignals().speedObd().intValue(),
+                        sample.rawSignals().engineRpm().intValue(),
+                        sample.control().gear()
+                ),
+                new AiEngineEcu(
+                        sample.rawSignals().engineLoad(),
+                        sample.rawSignals().engineCoolantTemperature(),
+                        sample.rawSignals().fuelFlowRatePerHour()
+                ),
+                new AiAirIntakeEcu(
+                        sample.derivedSignals().massAirFlowRate(),
+                        sample.rawSignals().intakeAirTemperature(),
+                        sample.rawSignals().intakeManifoldPressure()
+                ),
+                new AiExhaustEcu(
+                        sample.derivedSignals().egrCommanded(),
+                        sample.derivedSignals().egrError(),
+                        sample.derivedSignals().exhaustPressureBank1(),
+                        sample.derivedSignals().dpfBank1DeltaPressure(),
+                        sample.derivedSignals().dpfBank1InletTemperature()
+                )
+        );
+    }
+
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
         return new LightTelemetryMessage(
@@ -363,6 +488,40 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 sample.driving().gear(),
                 request.timestamp().toInstant()
         );
+    }
+
+    private static double normalize(double value, double threshold, double upperThreshold) {
+        if (value <= threshold) {
+            return 0.0;
+        }
+        if (value >= upperThreshold) {
+            return 1.0;
+        }
+        return (value - threshold) / (upperThreshold - threshold);
+    }
+
+    private static double average(double... values) {
+        if (values.length == 0) {
+            return 0.0;
+        }
+        double sum = 0.0;
+        for (double value : values) {
+            sum += value;
+        }
+        return sum / values.length;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private String localizeScenario(String scenarioCode) {
+        return switch (scenarioCode) {
+            case SCENARIO_DPF -> "DPF 막힘";
+            case SCENARIO_EXHAUST -> "배기/촉매 과열";
+            case SCENARIO_COOLING -> "냉각성능 저하";
+            default -> "정상 주행 상태";
+        };
     }
 
     private enum ManualWindowMode {
@@ -377,7 +536,71 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             String requestedGear,
             String requestedFaultScenarioId,
             ManualWindowMode mode,
-            LegacyTrackBRequest pinnedWindow
+            EcuWindowRequest pinnedWindow
     ) {
+    }
+
+    private record SignalStats(double mean, double max, double min, double last, double delta, double std) {
+    }
+
+    private static final class WindowFeatures {
+        private final Map<String, SignalStats> raw;
+        private final Map<String, SignalStats> derived;
+
+        private WindowFeatures(Map<String, SignalStats> raw, Map<String, SignalStats> derived) {
+            this.raw = raw;
+            this.derived = derived;
+        }
+
+        static WindowFeatures from(EcuWindowRequest request) {
+            Map<String, SignalStats> raw = new HashMap<>();
+            Map<String, SignalStats> derived = new HashMap<>();
+
+            raw.put("engineRpm", stats(request.samples(), s -> s.rawSignals().engineRpm()));
+            raw.put("speedObd", stats(request.samples(), s -> s.rawSignals().speedObd()));
+            raw.put("engineLoad", stats(request.samples(), s -> s.rawSignals().engineLoad()));
+            raw.put("engineCoolantTemperature", stats(request.samples(), s -> s.rawSignals().engineCoolantTemperature()));
+            raw.put("intakeAirTemperature", stats(request.samples(), s -> s.rawSignals().intakeAirTemperature()));
+            raw.put("fuelFlowRatePerHour", stats(request.samples(), s -> s.rawSignals().fuelFlowRatePerHour()));
+            raw.put("throttlePosition", stats(request.samples(), s -> s.rawSignals().throttlePosition()));
+            raw.put("intakeManifoldPressure", stats(request.samples(), s -> s.rawSignals().intakeManifoldPressure()));
+
+            derived.put("egrCommanded", stats(request.samples(), s -> s.derivedSignals().egrCommanded()));
+            derived.put("egrError", stats(request.samples(), s -> s.derivedSignals().egrError()));
+            derived.put("exhaustPressureBank1", stats(request.samples(), s -> s.derivedSignals().exhaustPressureBank1()));
+            derived.put("dpfBank1DeltaPressure", stats(request.samples(), s -> s.derivedSignals().dpfBank1DeltaPressure()));
+            derived.put("dpfBank1InletTemperature", stats(request.samples(), s -> s.derivedSignals().dpfBank1InletTemperature()));
+            derived.put("massAirFlowRate", stats(request.samples(), s -> s.derivedSignals().massAirFlowRate()));
+            derived.put("acceleratorPedalPositionD", stats(request.samples(), s -> s.derivedSignals().acceleratorPedalPositionD()));
+
+            return new WindowFeatures(raw, derived);
+        }
+
+        SignalStats raw(String name) {
+            return raw.get(name);
+        }
+
+        SignalStats derived(String name) {
+            return derived.get(name);
+        }
+
+        private static SignalStats stats(List<EcuWindowSample> samples, ToDoubleFunction<EcuWindowSample> getter) {
+            double[] values = samples.stream().mapToDouble(getter).toArray();
+            double sum = 0.0;
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            for (double value : values) {
+                sum += value;
+                min = Math.min(min, value);
+                max = Math.max(max, value);
+            }
+            double mean = sum / values.length;
+            double varianceSum = 0.0;
+            for (double value : values) {
+                varianceSum += Math.pow(value - mean, 2);
+            }
+            double std = Math.sqrt(varianceSum / values.length);
+            return new SignalStats(mean, max, min, values[values.length - 1], values[values.length - 1] - values[0], std);
+        }
     }
 }

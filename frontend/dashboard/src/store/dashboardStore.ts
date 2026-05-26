@@ -35,9 +35,7 @@ type DashboardStore = {
   receiveDiagnosis: (diagnosis: DiagnosisRecordDetail) => void;
   setDiagnosisHistory: (history: DiagnosisRecordSummary[]) => void;
   setActiveDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
-  setSelectedHistoryDiagnosis: (
-    diagnosis: DiagnosisRecordDetail | null,
-  ) => void;
+  setSelectedHistoryDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
   setSelectedHistoryDiagnosisId: (diagnosisId: string | null) => void;
   setPendingCount: (count: number) => void;
   setHistoryLoading: (loading: boolean) => void;
@@ -122,43 +120,44 @@ const rebalanceCauses = (
 };
 
 const canonicalDiagnosisTitle = (title: string) => {
-  const upper = title.trim().toUpperCase();
+  const normalized = title.trim();
+  const upper = normalized.toUpperCase();
 
   if (
-    upper.includes('DPF') &&
-    (upper.includes('BLOCKAGE') || title.includes('막힘'))
+    (upper.includes('DPF') && upper.includes('BLOCKAGE')) ||
+    normalized.includes('DPF 막힘')
   ) {
     return 'DPF_BLOCKAGE';
   }
   if (
     (upper.includes('EXHAUST') && upper.includes('OVERHEAT')) ||
-    title.includes('과열')
+    normalized.includes('배기/촉매 과열')
   ) {
     return 'EXHAUST_OVERHEAT';
   }
-  if (upper.includes('COOLING') || title.includes('냉각')) {
+  if (upper.includes('COOLING') || normalized.includes('냉각')) {
     return 'COOLING_DEGRADATION';
   }
   if (
     (upper.includes('SMELL') && upper.includes('EXHAUST')) ||
-    title.includes('매연') ||
-    title.includes('배기가스')
+    normalized.includes('매연') ||
+    normalized.includes('배기가스')
   ) {
     return 'SMELL_EXHAUST';
   }
   if (
     (upper.includes('SMELL') && upper.includes('BURN')) ||
-    title.includes('타는 냄새')
+    normalized.includes('타는 냄새')
   ) {
     return 'SMELL_BURNING';
   }
   if (
     (upper.includes('SMELL') && upper.includes('FUEL')) ||
-    title.includes('연료 냄새')
+    normalized.includes('연료 냄새')
   ) {
     return 'SMELL_FUEL';
   }
-  if (upper.includes('NORMAL') || title.includes('정상')) {
+  if (upper.includes('NORMAL') || normalized.includes('정상')) {
     return 'NORMAL';
   }
 
@@ -208,6 +207,13 @@ const shouldPersistDiagnosisInHistory = (
     return diagnosis.status === 'WATCH';
   }
 
+  if (
+    canonicalDiagnosisTitle(latestAuto.title) !==
+    canonicalDiagnosisTitle(diagnosis.title)
+  ) {
+    return true;
+  }
+
   if (latestAuto.status !== diagnosis.status) {
     return true;
   }
@@ -253,6 +259,12 @@ const shouldOpenWatchAlert = (
       canonicalDiagnosisTitle(diagnosis.title)
   );
 };
+
+const shouldLockActiveDiagnosis = (screen: DashboardScreen) =>
+  screen === 'AI_SELF_CHECK' ||
+  screen === 'CHECK_COMPLETE' ||
+  screen === 'RESULT_GUIDE' ||
+  screen === 'DIAGNOSIS_HISTORY';
 
 const sortByDetectedAtDesc = (history: DiagnosisRecordSummary[]) =>
   [...history].sort(
@@ -315,10 +327,15 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       const nextPendingCount = nextHistory.filter(
         (item) => item.status === 'WATCH' && !item.reviewed,
       ).length;
+      const preserveCurrentDiagnosis =
+        shouldLockActiveDiagnosis(state.screen) && state.activeDiagnosis;
+      const nextActiveDiagnosis = preserveCurrentDiagnosis
+        ? state.activeDiagnosis
+        : diagnosis;
 
       if (diagnosis.status !== 'WATCH') {
         return {
-          activeDiagnosis: diagnosis,
+          activeDiagnosis: nextActiveDiagnosis,
           diagnosisHistory: nextHistory,
           pendingCount: nextPendingCount,
           vehicleStatus: 'NORMAL' as const,
@@ -326,12 +343,15 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       }
 
       return {
-        activeDiagnosis: diagnosis,
+        activeDiagnosis: nextActiveDiagnosis,
         diagnosisHistory: nextHistory,
         vehicleStatus: diagnosis.status,
-        screen: shouldOpenWatchAlert(state, diagnosis, shouldPersistInHistory)
-          ? ('WATCH_ALERT' as const)
-          : state.screen,
+        screen:
+          preserveCurrentDiagnosis
+            ? state.screen
+            : shouldOpenWatchAlert(state, diagnosis, shouldPersistInHistory)
+              ? ('WATCH_ALERT' as const)
+              : state.screen,
         currentQuestionIndex: 0,
         checklistAnswers: {},
         pendingCount: nextPendingCount,
