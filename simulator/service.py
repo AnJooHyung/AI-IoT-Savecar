@@ -7,6 +7,7 @@ import logging
 from threading import Lock
 from typing import Any, Callable
 from urllib import request
+from uuid import uuid4
 
 from simulator.app_types import (
     BufferStatusResponse,
@@ -123,8 +124,7 @@ class SimulatorService:
 
     def sampling_tick(self) -> None:
         # Every second the simulator produces Track A light telemetry.
-        # Separately it keeps buffering faultScenarioId-based sensor samples and
-        # sends the Track B snapshot window every 10 seconds.
+        # Track B keeps the full 10-second raw/derived sample sequence.
         with self._lock:
             control = self.latest_control
             sample = self._build_sample_locked(control, len(self.sample_buffer))
@@ -158,7 +158,7 @@ class SimulatorService:
                 )
 
                 if sample_count >= self.snapshot_window_sec:
-                    snapshot_payload = self._build_snapshot_payload_locked(control)
+                    snapshot_payload = self._build_window_payload_locked(control)
                     self.last_completed_driving_window = snapshot_payload
                     self.last_completed_driving_window_captured_at = snapshot_payload["windowEnd"]
                     self.last_completed_driving_window_gear = control.gear
@@ -206,7 +206,7 @@ class SimulatorService:
 
     def _build_sample_locked(self, control: ControlCommand, offset_sec: int) -> dict[str, Any]:
         sample_at = datetime.now(timezone.utc)
-        sensor = self._next_sensor_state_locked(control)
+        sensor = self._next_sensor_state_locked(control, offset_sec)
         return {
             "vehicleId": control.vehicleId,
             "timestamp": sample_at.isoformat(),
@@ -221,13 +221,13 @@ class SimulatorService:
             "sensors": self._sensor_to_public_dict(sensor),
         }
 
-    def _next_sensor_state_locked(self, control: ControlCommand) -> SensorState:
+    def _next_sensor_state_locked(self, control: ControlCommand, offset_sec: int) -> SensorState:
         row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
         sensor = base_sensor_state(row)
         sensor = self._apply_driver_input(sensor, control)
         # faultScenarioId is the only input that changes the sensor anomaly pattern.
         # symptoms remain metadata and must not affect sensor generation.
-        sensor = apply_scenario_effects(sensor, control.faultScenarioId, control.throttle, control.brake)
+        sensor = apply_scenario_effects(sensor, control.faultScenarioId, control.throttle, control.brake, offset_sec)
 
         if control.gear == "P":
             sensor.speed_obd = 0.0
@@ -278,44 +278,50 @@ class SimulatorService:
         )
         return sensor
 
-    def _build_snapshot_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
+    def _build_window_payload_locked(self, control: ControlCommand) -> dict[str, Any]:
         samples = list(self.sample_buffer)
-        latest_sensors = samples[-1]["sensors"]
         window_start = samples[0]["timestamp"]
         window_end = samples[-1]["timestamp"]
 
-        averaged_sensors = {
-            key: round(sum(sample["sensors"][key] for sample in samples) / len(samples), 2)
-            for key in latest_sensors
-        }
-
         return {
             "vehicleId": control.vehicleId,
+            "windowId": str(uuid4()),
             "windowStart": window_start,
             "windowEnd": window_end,
-            "symptoms": list(control.symptoms),
-            "ecuSignals": {
-                "engineLoad": averaged_sensors["engineLoad"],
-                "engineCoolantTemperature": averaged_sensors["engineCoolantTemperature"],
-                "intakeAirTemperature": averaged_sensors["intakeAirTemperature"],
-                "fuelFlowRatePerHour": averaged_sensors["fuelFlowRatePerHour"],
-                "massAirFlowRate": averaged_sensors["massAirFlowRate"],
-                "egrCommanded": averaged_sensors["egrCommanded"],
-                "egrError": averaged_sensors["egrError"],
-                "exhaustPressureBank1": averaged_sensors["exhaustPressureBank1"],
-                "dpfBank1DeltaPressure": averaged_sensors["dpfBank1DeltaPressure"],
-                "dpfBank1InletTemperature": averaged_sensors["dpfBank1InletTemperature"],
-                "intakeManifoldPressure": averaged_sensors["intakeManifoldPressure"],
-            },
-            "nodeSignals": {
-                "engineRpm": latest_sensors["engineRpm"],
-                "speedObd": latest_sensors["speedObd"],
-                "throttlePosition": latest_sensors["throttlePosition"],
-                "acceleratorPedalPositionD": latest_sensors["acceleratorPedalPositionD"],
-                "throttle": float(control.throttle),
-                "brake": float(control.brake),
-            },
+            "sampleIntervalSec": self.sample_interval_sec,
             "scenarioTag": control.faultScenarioId,
+            "faultScenarioId": control.faultScenarioId,
+            "symptoms": list(control.symptoms),
+            "samples": [
+                {
+                    "timestamp": sample["timestamp"],
+                    "rawSignals": {
+                        "engineRpm": sample["sensors"]["engineRpm"],
+                        "speedObd": sample["sensors"]["speedObd"],
+                        "engineLoad": sample["sensors"]["engineLoad"],
+                        "engineCoolantTemperature": sample["sensors"]["engineCoolantTemperature"],
+                        "intakeAirTemperature": sample["sensors"]["intakeAirTemperature"],
+                        "fuelFlowRatePerHour": sample["sensors"]["fuelFlowRatePerHour"],
+                        "throttlePosition": sample["sensors"]["throttlePosition"],
+                        "intakeManifoldPressure": sample["sensors"]["intakeManifoldPressure"],
+                    },
+                    "derivedSignals": {
+                        "egrCommanded": sample["sensors"]["egrCommanded"],
+                        "egrError": sample["sensors"]["egrError"],
+                        "exhaustPressureBank1": sample["sensors"]["exhaustPressureBank1"],
+                        "dpfBank1DeltaPressure": sample["sensors"]["dpfBank1DeltaPressure"],
+                        "dpfBank1InletTemperature": sample["sensors"]["dpfBank1InletTemperature"],
+                        "massAirFlowRate": sample["sensors"]["massAirFlowRate"],
+                        "acceleratorPedalPositionD": sample["sensors"]["acceleratorPedalPositionD"],
+                    },
+                    "control": {
+                        "gear": sample["gear"],
+                        "throttle": float(control.throttle),
+                        "brake": float(control.brake),
+                    },
+                }
+                for sample in samples
+            ],
         }
 
     def _build_light_telemetry_payload_locked(self, control: ControlCommand, sample: dict[str, Any]) -> dict[str, Any]:

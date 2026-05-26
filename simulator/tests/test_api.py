@@ -110,5 +110,8 @@ def test_latest_diagnosis_window_endpoint_returns_window_after_ten_samples():
     body = response.json()
     assert body["available"] is True
     assert body["window"]["vehicleId"] == "DIESEL-001"
+    assert body["window"]["windowId"]
     assert body["window"]["scenarioTag"] == "DPF_BLOCKAGE"
+    assert body["window"]["faultScenarioId"] == "DPF_BLOCKAGE"
+    assert len(body["window"]["samples"]) == 10
     assert body["gearAtCapture"] == "D"

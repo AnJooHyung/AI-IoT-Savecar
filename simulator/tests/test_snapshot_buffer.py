@@ -51,7 +51,6 @@ def test_normal_control_still_buffers_samples_in_drive_gear():
 
 def test_active_scenario_buffers_sample_with_exhaust_ecu():
     service = build_service()
-
     service.sampling_tick()
 
     assert len(service.sample_buffer) == 1
@@ -142,13 +141,16 @@ def test_snapshot_payload_is_built_after_ten_samples():
     assert len(sent_payloads) == 1
     payload = sent_payloads[0]
     assert payload["vehicleId"] == "DIESEL-001"
+    assert payload["windowId"]
     assert payload["windowStart"]
     assert payload["windowEnd"]
     assert payload["scenarioTag"] == "DPF_BLOCKAGE"
-    assert payload["ecuSignals"]["dpfBank1DeltaPressure"] > 0
-    assert payload["ecuSignals"]["dpfBank1InletTemperature"] > 0
-    assert payload["nodeSignals"]["speedObd"] > 0
-    assert payload["nodeSignals"]["engineRpm"] > 0
+    assert payload["faultScenarioId"] == "DPF_BLOCKAGE"
+    assert payload["sampleIntervalSec"] == 1
+    assert len(payload["samples"]) == 10
+    assert payload["samples"][0]["rawSignals"]["engineRpm"] > 0
+    assert payload["samples"][0]["derivedSignals"]["dpfBank1DeltaPressure"] > 0
+    assert payload["samples"][-1]["control"]["gear"] == "D"
     assert service.get_buffer_status().sampleCount == 0
     assert service.last_send_status == 200
     assert service.last_completed_driving_window is not None
@@ -173,7 +175,7 @@ def test_last_completed_window_is_retained_after_switching_to_park():
             triggerMode="MANUAL_REQUEST",
             autoDetectEnabled=False,
             scenarioId="SMELL_EXHAUST",
-            scenarioLabel="DPF 留됲옒",
+            scenarioLabel="DPF 막힘",
             scenarioActive=True,
             throttle=0,
             brake=100,
@@ -221,7 +223,7 @@ def test_scenario_change_clears_existing_buffer():
             symptoms=["BURNING_SMELL"],
             triggerMode="MANUAL_REQUEST",
             autoDetectEnabled=False,
-            scenarioId="SMELL_FUEL",
+            scenarioId="SMELL_BURNING",
             scenarioLabel="배기/촉매 과열",
             scenarioActive=True,
             throttle=30,

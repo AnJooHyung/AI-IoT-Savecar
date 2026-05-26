@@ -86,7 +86,10 @@ public class DiagnosesController {
             );
             return ResponseEntity.ok(new ManualDiagnosisJobResponse(jobId, "STARTED"));
         } catch (ManualDiagnosisStartRejectedException ex) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message",
+                    "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다."
+            ));
         }
     }
 }
