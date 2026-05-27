@@ -30,8 +30,8 @@ class StubDiagnosisClientTest {
     }
 
     @Test
-    void returnsWatchForSupportedActiveScenario() {
-        DiagnosisResult result = stubDiagnosisClient.requestDiagnosis(sampleRequest("EXHAUST_CATALYST_OVERHEAT", true));
+    void returnsWatchForActiveScenario() {
+        DiagnosisResult result = stubDiagnosisClient.requestDiagnosis(sampleRequest("SMELL_EXHAUST", true));
 
         assertEquals(VehicleStatus.WATCH, result.status());
         assertEquals(1, result.causeCandidates().size());
