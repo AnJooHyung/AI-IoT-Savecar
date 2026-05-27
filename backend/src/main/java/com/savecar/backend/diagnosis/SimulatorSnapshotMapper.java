@@ -7,6 +7,7 @@ import com.savecar.backend.diagnosis.dto.AiDrivingState;
 import com.savecar.backend.diagnosis.dto.AiEngineEcu;
 import com.savecar.backend.diagnosis.dto.AiExhaustEcu;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -52,7 +53,8 @@ public class SimulatorSnapshotMapper {
                                         sample.ecuGroups().exhaustEcu().exhaustPressureBank1(),
                                         sample.ecuGroups().exhaustEcu().dpfBank1DeltaPressure(),
                                         sample.ecuGroups().exhaustEcu().dpfBank1InletTemp()
-                                )
+                                ),
+                                Map.of()
                         ))
                         .toList()
         );

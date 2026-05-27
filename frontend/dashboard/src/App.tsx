@@ -18,6 +18,7 @@ import { WatchAlertScreen } from "./components/dashboard/WatchAlertScreen";
 import { HeaderBar } from "./components/layout/HeaderBar";
 import { IviFrame } from "./components/layout/IviFrame";
 import { useDashboardStore } from "./store/dashboardStore";
+import type { DiagnosisRecordSummary } from "./types/diagnosis";
 
 const screenMotion: {
   initial: { opacity: number; y: number };
@@ -38,6 +39,7 @@ function App() {
     screen,
     telemetry,
     activeDiagnosis,
+    pendingWatchDiagnosis,
     diagnosisHistory,
     selectedHistoryDiagnosisId,
     selectedHistoryDiagnosis,
@@ -132,12 +134,23 @@ function App() {
         return;
       }
 
-      const nextSelectedId =
-        history.find((item) => item.diagnosisId === selectedHistoryDiagnosisId)?.diagnosisId ??
-        history[0].diagnosisId;
-      setSelectedHistoryDiagnosisId(nextSelectedId);
+      const nextSelectedSummary =
+        history.find(
+          (item) =>
+            item.diagnosisId === selectedHistoryDiagnosisId &&
+            (item.reviewed || item.status !== "WATCH"),
+        ) ??
+        history.find((item) => item.reviewed || item.status !== "WATCH") ??
+        null;
 
-      const detail = await fetchDiagnosisDetail(nextSelectedId);
+      if (!nextSelectedSummary) {
+        setSelectedHistoryDiagnosisId(null);
+        setSelectedHistoryDiagnosis(null);
+        return;
+      }
+
+      const detail = await fetchDiagnosisDetail(nextSelectedSummary.diagnosisId);
+      setSelectedHistoryDiagnosisId(nextSelectedSummary.diagnosisId);
       setSelectedHistoryDiagnosis(detail);
       await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
     } catch {
@@ -148,19 +161,25 @@ function App() {
     }
   };
 
-  const openHistoryDiagnosisDetail = async (diagnosisId: string) => {
-    setSelectedHistoryDiagnosisId(diagnosisId);
+  const openHistoryDiagnosisDetail = async (item: DiagnosisRecordSummary) => {
+    if (item.status === "WATCH" && !item.reviewed && telemetry.gear !== "P") {
+      setNotice("주행을 멈추고 P 상태에서 다시 확인해 주세요.");
+      return;
+    }
 
     try {
-      const detail = await fetchDiagnosisDetail(diagnosisId);
-      setSelectedHistoryDiagnosis(detail);
+      const detail = await fetchDiagnosisDetail(item.diagnosisId);
 
       if (!detail.reviewed && detail.status === "WATCH") {
+        setSelectedHistoryDiagnosisId(item.diagnosisId);
+        setSelectedHistoryDiagnosis(detail);
         setActiveDiagnosis(detail);
         startSelfCheck();
         return;
       }
 
+      setSelectedHistoryDiagnosisId(item.diagnosisId);
+      setSelectedHistoryDiagnosis(detail);
       await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
     } catch {
       setNotice("진단 상세 정보를 불러오지 못했습니다.");
@@ -168,7 +187,11 @@ function App() {
   };
 
   const handleProceedToSelfCheck = async () => {
-    if (!activeDiagnosis) {
+    const watchDiagnosis =
+      pendingWatchDiagnosis ??
+      (activeDiagnosis?.status === "WATCH" ? activeDiagnosis : null);
+
+    if (!watchDiagnosis) {
       return;
     }
 
@@ -176,17 +199,19 @@ function App() {
     // self-check flow. A recent manual diagnosis can be intentionally omitted
     // from persisted history to avoid duplicate rows, so a follow-up detail
     // fetch may 404 even though the current diagnosis on screen is valid.
-    if (activeDiagnosis.checklist.length > 0) {
+    if (watchDiagnosis.checklist.length > 0) {
+      setActiveDiagnosis(watchDiagnosis);
       startSelfCheck();
       return;
     }
 
     try {
-      const detail = await fetchDiagnosisDetail(activeDiagnosis.diagnosisId);
+      const detail = await fetchDiagnosisDetail(watchDiagnosis.diagnosisId);
       setActiveDiagnosis(detail);
       startSelfCheck();
     } catch {
-      if (activeDiagnosis.checklist.length > 0) {
+      if (watchDiagnosis.checklist.length > 0) {
+        setActiveDiagnosis(watchDiagnosis);
         startSelfCheck();
         return;
       }
@@ -291,7 +316,16 @@ function App() {
   }, [notice]);
 
   const content = useMemo(() => {
-    if (!activeDiagnosis && screen !== "MAIN_DASHBOARD" && screen !== "DIAGNOSIS_HISTORY") {
+    const watchAlertDiagnosis =
+      pendingWatchDiagnosis ??
+      (activeDiagnosis?.status === "WATCH" ? activeDiagnosis : null);
+
+    if (
+      !activeDiagnosis &&
+      !watchAlertDiagnosis &&
+      screen !== "MAIN_DASHBOARD" &&
+      screen !== "DIAGNOSIS_HISTORY"
+    ) {
       return null;
     }
 
@@ -309,10 +343,11 @@ function App() {
           />
         );
       case "WATCH_ALERT":
-        return activeDiagnosis ? (
+        return watchAlertDiagnosis ? (
           <WatchAlertScreen
             telemetry={telemetry}
-            diagnosis={activeDiagnosis}
+            status={vehicleStatus}
+            diagnosis={watchAlertDiagnosis}
             onDismiss={dismissWatch}
             onProceed={() => {
               handleProceedToSelfCheck().catch(() => {
@@ -393,6 +428,7 @@ function App() {
     diagnosisHistory,
     dismissWatch,
     closeHistory,
+    pendingWatchDiagnosis,
     historyLoading,
     manualDiagnosis,
     openDiagnosisHistory,

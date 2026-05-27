@@ -10,6 +10,7 @@ import com.savecar.backend.diagnosis.dto.AiExhaustEcu;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,7 +51,8 @@ class StubDiagnosisClientTest {
                                 new AiDrivingState(18420.7, 47, 2176, "D"),
                                 new AiEngineEcu(29.8, 87.0, 5.6),
                                 new AiAirIntakeEcu(8.0, 45.0, 6.8),
-                                new AiExhaustEcu(12.0, 15.4, 2.15, 2.4, 256.4)
+                                new AiExhaustEcu(12.0, 15.4, 2.15, 2.4, 256.4),
+                                Map.of()
                         )
                 )
         );

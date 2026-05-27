@@ -25,6 +25,7 @@ import com.savecar.backend.websocket.DashboardPushService;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -71,7 +72,12 @@ class DefaultDiagnosisOrchestrationServiceTest {
 
         when(gptEnrichmentService.enrichIfWatch(any(), any())).thenReturn(Optional.empty());
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
-                .thenReturn(message("diag-auto", DiagnosisTriggerType.AUTO, null, "DPF 막힘", VehicleStatus.WATCH));
+                .thenAnswer(invocation -> {
+                    DiagnosisResult result = invocation.getArgument(0);
+                    assertEquals(VehicleStatus.WATCH, result.status());
+                    assertEquals("dpf-blockage", result.causeCandidates().get(0).code());
+                    return message("diag-auto", DiagnosisTriggerType.AUTO, null, "DPF 막힘", VehicleStatus.WATCH);
+                });
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
                 .thenReturn(new DashboardCompatibilityMessage(null, null, null));
         when(diagnosisHistoryService.save(eq("DIESEL-001"), any()))
@@ -155,6 +161,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 .thenAnswer(invocation -> {
                     DiagnosisResult result = invocation.getArgument(0);
                     assertEquals(VehicleStatus.WATCH, result.status());
+                    assertEquals("cooling-degradation", result.causeCandidates().get(0).code());
                     return message("diag-cooling", DiagnosisTriggerType.AUTO, null, "냉각성능 저하", VehicleStatus.WATCH);
                 });
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
@@ -320,6 +327,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 simulatorClient,
                 diagnosisHistoryService,
                 taskScheduler,
+                "stub",
                 10,
                 30
         );
@@ -337,20 +345,20 @@ class DefaultDiagnosisOrchestrationServiceTest {
         OffsetDateTime start = OffsetDateTime.parse(startTime);
         double dpfDeltaBase = switch (scenarioTag) {
             case "DPF_BLOCKAGE" -> 5.6;
-            case "EXHAUST_CATALYST_OVERHEAT" -> 1.6;
-            case "COOLING_DEGRADATION" -> 1.8;
+            case "EXHAUST_CATALYST_OVERHEAT" -> 1.3;
+            case "COOLING_DEGRADATION" -> 1.2;
             default -> 1.2;
         };
         double exhaustPressureBase = switch (scenarioTag) {
             case "DPF_BLOCKAGE" -> 3.5;
-            case "EXHAUST_CATALYST_OVERHEAT" -> 2.1;
-            case "COOLING_DEGRADATION" -> 1.7;
+            case "EXHAUST_CATALYST_OVERHEAT" -> 1.6;
+            case "COOLING_DEGRADATION" -> 1.5;
             default -> 1.5;
         };
         double dpfInletTempBase = switch (scenarioTag) {
-            case "DPF_BLOCKAGE" -> 360.0;
+            case "DPF_BLOCKAGE" -> 318.0;
             case "EXHAUST_CATALYST_OVERHEAT" -> 640.0;
-            case "COOLING_DEGRADATION" -> 320.0;
+            case "COOLING_DEGRADATION" -> 308.0;
             default -> 300.0;
         };
         List<EcuWindowSample> samples = List.of(
@@ -398,6 +406,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 time,
                 new EcuWindowRawSignals(rpm, speed, load, coolant, intakeTemp, fuel, throttle, manifold),
                 new EcuWindowDerivedSignals(egrCommanded, 6.0, exhaustPressure, dpfDelta, dpfInletTemp, 11.0, throttle),
+                Map.of(),
                 new EcuWindowControlSnapshot("D", 45.0, 0.0)
         );
     }

@@ -58,7 +58,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private static final String SCENARIO_DPF = "DPF_BLOCKAGE";
     private static final String SCENARIO_EXHAUST = "EXHAUST_CATALYST_OVERHEAT";
     private static final String SCENARIO_COOLING = "COOLING_DEGRADATION";
-    private static final double WATCH_THRESHOLD = 0.56;
+    private static final double WATCH_THRESHOLD = 0.58;
 
     private final DiagnosisClient diagnosisClient;
     private final GptEnrichmentService gptEnrichmentService;
@@ -69,6 +69,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private final SimulatorClient simulatorClient;
     private final DiagnosisHistoryService diagnosisHistoryService;
     private final TaskScheduler taskScheduler;
+    private final String diagnosisMode;
     private final long manualWindowSeconds;
     private final long manualPinnedWindowMaxAgeSeconds;
 
@@ -82,6 +83,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
             TaskScheduler taskScheduler,
+            @Value("${savecar.diagnosis.mode:stub}") String diagnosisMode,
             @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
             @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
@@ -94,6 +96,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.simulatorClient = simulatorClient;
         this.diagnosisHistoryService = diagnosisHistoryService;
         this.taskScheduler = taskScheduler;
+        this.diagnosisMode = diagnosisMode;
         this.manualWindowSeconds = manualWindowSeconds;
         this.manualPinnedWindowMaxAgeSeconds = manualPinnedWindowMaxAgeSeconds;
     }
@@ -109,10 +112,13 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     @Override
     public void handleEcuWindowRequest(EcuWindowRequest request) {
-        DiagnosisResult diagnosisResult = buildEcuWindowDiagnosis(request);
+        AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(request);
+        DiagnosisResult diagnosisResult = useExternalDiagnosisForWindows()
+                ? diagnosisClient.requestDiagnosis(aiDiagnosisRequest)
+                : buildEcuWindowDiagnosis(request);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
-                toRuleBasedAiDiagnosisRequest(request, diagnosisResult)
+                aiDiagnosisRequest
         );
         LightTelemetryMessage telemetry = buildWindowTelemetry(request);
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
@@ -177,10 +183,13 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             return;
         }
 
-        DiagnosisResult diagnosisResult = buildEcuWindowDiagnosis(diagnosisWindow);
+        AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(diagnosisWindow);
+        DiagnosisResult diagnosisResult = useExternalDiagnosisForWindows()
+                ? diagnosisClient.requestDiagnosis(aiDiagnosisRequest)
+                : buildEcuWindowDiagnosis(diagnosisWindow);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
                 diagnosisResult,
-                toRuleBasedAiDiagnosisRequest(diagnosisWindow, diagnosisResult)
+                aiDiagnosisRequest
         );
         LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
@@ -256,7 +265,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         double fuel = normalize(f.raw("fuelFlowRatePerHour").mean(), 5.0, 7.6);
         double manifold = normalize(f.raw("intakeManifoldPressure").mean(), 106.0, 118.0);
         double speedDrag = f.raw("throttlePosition").mean() > 20.0 && f.raw("speedObd").delta() <= 0.0 ? 1.0 : 0.0;
-        return clamp(
+        double score = clamp(
                 0.35 * dpfDelta
                         + 0.25 * exhaustPressure
                         + 0.20 * load
@@ -266,6 +275,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 0.0,
                 1.0
         );
+        boolean representativeReady = f.derivedCountAbove("dpfBank1DeltaPressure", 4.2) >= 5
+                && f.derivedCountAbove("exhaustPressureBank1", 2.8) >= 4;
+        return representativeReady ? score : Math.min(score, 0.44);
     }
 
     private double scoreExhaustOverheat(WindowFeatures f) {
@@ -275,7 +287,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         double load = normalize(f.raw("engineLoad").mean(), 28.0, 40.0);
         double rpm = normalize(f.raw("engineRpm").mean(), 2000.0, 2900.0);
         double intake = normalize(f.raw("intakeAirTemperature").mean(), 39.0, 47.0);
-        return clamp(
+        double score = clamp(
                 0.40 * dpfInlet
                         + 0.20 * coolant
                         + 0.15 * fuel
@@ -285,6 +297,11 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 0.0,
                 1.0
         );
+        boolean representativeReady = f.derivedMaxConsecutiveAbove("dpfBank1InletTemperature", 520.0) >= 3
+                && f.rawCountAbove("engineCoolantTemperature", 92.0) >= 3;
+        boolean supportReady = f.rawCountAbove("fuelFlowRatePerHour", 5.5) >= 3
+                || f.rawCountAbove("engineLoad", 28.0) >= 4;
+        return representativeReady && supportReady ? score : Math.min(score, 0.46);
     }
 
     private double scoreCooling(WindowFeatures f) {
@@ -294,7 +311,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         double load = normalize(f.raw("engineLoad").mean(), 24.0, 36.0);
         double rpm = normalize(f.raw("engineRpm").mean(), 1700.0, 2500.0);
         double fuel = normalize(f.raw("fuelFlowRatePerHour").mean(), 4.5, 6.8);
-        return clamp(
+        double score = clamp(
                 0.35 * coolant
                         + 0.25 * coolantDelta
                         + 0.20 * intake
@@ -304,6 +321,9 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 0.0,
                 1.0
         );
+        boolean representativeReady = f.rawCountAbove("engineCoolantTemperature", 90.0) >= 5
+                && f.raw("engineCoolantTemperature").delta() >= 3.0;
+        return representativeReady ? score : Math.min(score, 0.45);
     }
 
     private List<CauseCandidate> buildCauseCandidates(Map<String, Double> scores, double topScore) {
@@ -430,28 +450,26 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return diagnosisMessage;
     }
 
-    private AiDiagnosisRequest toRuleBasedAiDiagnosisRequest(EcuWindowRequest request, DiagnosisResult diagnosisResult) {
-        String scenarioId = diagnosisResult.causeCandidates().isEmpty()
-                ? "NORMAL"
-                : diagnosisResult.causeCandidates().get(0).code().toUpperCase(Locale.ROOT).replace('-', '_');
-
+    private AiDiagnosisRequest toAiDiagnosisRequest(EcuWindowRequest request) {
+        List<AiDiagnosisSample> samples = new ArrayList<>(request.samples().size());
+        for (int i = 0; i < request.samples().size(); i++) {
+            samples.add(toAiDiagnosisSample(request.samples().get(i), i));
+        }
         return new AiDiagnosisRequest(
                 request.vehicleId(),
                 request.windowEnd(),
                 "SIMULATOR_ECU_WINDOW",
-                scenarioId,
-                diagnosisResult.status() == VehicleStatus.WATCH,
+                request.faultScenarioId(),
+                !"NORMAL".equalsIgnoreCase(request.faultScenarioId()),
                 request.samples().size(),
                 request.sampleIntervalSec(),
-                request.samples().stream()
-                        .map(this::toAiDiagnosisSample)
-                        .toList()
+                samples
         );
     }
 
-    private AiDiagnosisSample toAiDiagnosisSample(EcuWindowSample sample) {
+    private AiDiagnosisSample toAiDiagnosisSample(EcuWindowSample sample, int offsetSec) {
         return new AiDiagnosisSample(
-                0,
+                offsetSec,
                 new AiDrivingState(
                         null,
                         sample.rawSignals().speedObd().intValue(),
@@ -474,8 +492,13 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                         sample.derivedSignals().exhaustPressureBank1(),
                         sample.derivedSignals().dpfBank1DeltaPressure(),
                         sample.derivedSignals().dpfBank1InletTemperature()
-                )
+                ),
+                sample.aiFeatures() == null ? Map.of() : sample.aiFeatures()
         );
+    }
+
+    private boolean useExternalDiagnosisForWindows() {
+        return "python-local".equalsIgnoreCase(diagnosisMode) || "remote".equalsIgnoreCase(diagnosisMode);
     }
 
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
@@ -546,34 +569,45 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private static final class WindowFeatures {
         private final Map<String, SignalStats> raw;
         private final Map<String, SignalStats> derived;
+        private final Map<String, double[]> rawSeries;
+        private final Map<String, double[]> derivedSeries;
 
-        private WindowFeatures(Map<String, SignalStats> raw, Map<String, SignalStats> derived) {
+        private WindowFeatures(
+                Map<String, SignalStats> raw,
+                Map<String, SignalStats> derived,
+                Map<String, double[]> rawSeries,
+                Map<String, double[]> derivedSeries
+        ) {
             this.raw = raw;
             this.derived = derived;
+            this.rawSeries = rawSeries;
+            this.derivedSeries = derivedSeries;
         }
 
         static WindowFeatures from(EcuWindowRequest request) {
             Map<String, SignalStats> raw = new HashMap<>();
             Map<String, SignalStats> derived = new HashMap<>();
+            Map<String, double[]> rawSeries = new HashMap<>();
+            Map<String, double[]> derivedSeries = new HashMap<>();
 
-            raw.put("engineRpm", stats(request.samples(), s -> s.rawSignals().engineRpm()));
-            raw.put("speedObd", stats(request.samples(), s -> s.rawSignals().speedObd()));
-            raw.put("engineLoad", stats(request.samples(), s -> s.rawSignals().engineLoad()));
-            raw.put("engineCoolantTemperature", stats(request.samples(), s -> s.rawSignals().engineCoolantTemperature()));
-            raw.put("intakeAirTemperature", stats(request.samples(), s -> s.rawSignals().intakeAirTemperature()));
-            raw.put("fuelFlowRatePerHour", stats(request.samples(), s -> s.rawSignals().fuelFlowRatePerHour()));
-            raw.put("throttlePosition", stats(request.samples(), s -> s.rawSignals().throttlePosition()));
-            raw.put("intakeManifoldPressure", stats(request.samples(), s -> s.rawSignals().intakeManifoldPressure()));
+            addSeries(raw, rawSeries, "engineRpm", request.samples(), s -> s.rawSignals().engineRpm());
+            addSeries(raw, rawSeries, "speedObd", request.samples(), s -> s.rawSignals().speedObd());
+            addSeries(raw, rawSeries, "engineLoad", request.samples(), s -> s.rawSignals().engineLoad());
+            addSeries(raw, rawSeries, "engineCoolantTemperature", request.samples(), s -> s.rawSignals().engineCoolantTemperature());
+            addSeries(raw, rawSeries, "intakeAirTemperature", request.samples(), s -> s.rawSignals().intakeAirTemperature());
+            addSeries(raw, rawSeries, "fuelFlowRatePerHour", request.samples(), s -> s.rawSignals().fuelFlowRatePerHour());
+            addSeries(raw, rawSeries, "throttlePosition", request.samples(), s -> s.rawSignals().throttlePosition());
+            addSeries(raw, rawSeries, "intakeManifoldPressure", request.samples(), s -> s.rawSignals().intakeManifoldPressure());
 
-            derived.put("egrCommanded", stats(request.samples(), s -> s.derivedSignals().egrCommanded()));
-            derived.put("egrError", stats(request.samples(), s -> s.derivedSignals().egrError()));
-            derived.put("exhaustPressureBank1", stats(request.samples(), s -> s.derivedSignals().exhaustPressureBank1()));
-            derived.put("dpfBank1DeltaPressure", stats(request.samples(), s -> s.derivedSignals().dpfBank1DeltaPressure()));
-            derived.put("dpfBank1InletTemperature", stats(request.samples(), s -> s.derivedSignals().dpfBank1InletTemperature()));
-            derived.put("massAirFlowRate", stats(request.samples(), s -> s.derivedSignals().massAirFlowRate()));
-            derived.put("acceleratorPedalPositionD", stats(request.samples(), s -> s.derivedSignals().acceleratorPedalPositionD()));
+            addSeries(derived, derivedSeries, "egrCommanded", request.samples(), s -> s.derivedSignals().egrCommanded());
+            addSeries(derived, derivedSeries, "egrError", request.samples(), s -> s.derivedSignals().egrError());
+            addSeries(derived, derivedSeries, "exhaustPressureBank1", request.samples(), s -> s.derivedSignals().exhaustPressureBank1());
+            addSeries(derived, derivedSeries, "dpfBank1DeltaPressure", request.samples(), s -> s.derivedSignals().dpfBank1DeltaPressure());
+            addSeries(derived, derivedSeries, "dpfBank1InletTemperature", request.samples(), s -> s.derivedSignals().dpfBank1InletTemperature());
+            addSeries(derived, derivedSeries, "massAirFlowRate", request.samples(), s -> s.derivedSignals().massAirFlowRate());
+            addSeries(derived, derivedSeries, "acceleratorPedalPositionD", request.samples(), s -> s.derivedSignals().acceleratorPedalPositionD());
 
-            return new WindowFeatures(raw, derived);
+            return new WindowFeatures(raw, derived, rawSeries, derivedSeries);
         }
 
         SignalStats raw(String name) {
@@ -584,8 +618,63 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             return derived.get(name);
         }
 
-        private static SignalStats stats(List<EcuWindowSample> samples, ToDoubleFunction<EcuWindowSample> getter) {
+        int rawCountAbove(String name, double threshold) {
+            return countAbove(rawSeries.get(name), threshold);
+        }
+
+        int derivedCountAbove(String name, double threshold) {
+            return countAbove(derivedSeries.get(name), threshold);
+        }
+
+        int rawMaxConsecutiveAbove(String name, double threshold) {
+            return maxConsecutiveAbove(rawSeries.get(name), threshold);
+        }
+
+        int derivedMaxConsecutiveAbove(String name, double threshold) {
+            return maxConsecutiveAbove(derivedSeries.get(name), threshold);
+        }
+
+        private static void addSeries(
+                Map<String, SignalStats> statsMap,
+                Map<String, double[]> seriesMap,
+                String name,
+                List<EcuWindowSample> samples,
+                ToDoubleFunction<EcuWindowSample> getter
+        ) {
             double[] values = samples.stream().mapToDouble(getter).toArray();
+            statsMap.put(name, stats(values));
+            seriesMap.put(name, values);
+        }
+
+        private static int countAbove(double[] values, double threshold) {
+            int count = 0;
+            for (double value : values) {
+                if (value > threshold) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        private static int maxConsecutiveAbove(double[] values, double threshold) {
+            int best = 0;
+            int current = 0;
+            for (double value : values) {
+                if (value > threshold) {
+                    current++;
+                    best = Math.max(best, current);
+                } else {
+                    current = 0;
+                }
+            }
+            return best;
+        }
+
+        private static SignalStats stats(List<EcuWindowSample> samples, ToDoubleFunction<EcuWindowSample> getter) {
+            return stats(samples.stream().mapToDouble(getter).toArray());
+        }
+
+        private static SignalStats stats(double[] values) {
             double sum = 0.0;
             double min = Double.POSITIVE_INFINITY;
             double max = Double.NEGATIVE_INFINITY;

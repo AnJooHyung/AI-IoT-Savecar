@@ -103,18 +103,18 @@ def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int,
 
     if scenario_id == "DPF_BLOCKAGE":
         before = adjusted.to_dict()
-        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(12.0, 22.0) * pattern_weight, 0.0, 100.0)
-        adjusted.fuel_flow_rate *= 1.0 + random.uniform(0.25, 0.40) * pattern_weight
+        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(14.0, 24.0) * pattern_weight, 0.0, 100.0)
+        adjusted.fuel_flow_rate *= 1.0 + random.uniform(0.30, 0.46) * pattern_weight
         adjusted.intake_manifold_pressure = _clamp(
-            adjusted.intake_manifold_pressure + random.uniform(10.0, 18.0) * pattern_weight, 95.0, 140.0
+            adjusted.intake_manifold_pressure + random.uniform(12.0, 20.0) * pattern_weight, 95.0, 142.0
         )
-        adjusted.speed_obd = max(0.0, adjusted.speed_obd - random.uniform(3.0, 8.0) * pattern_weight)
-        adjusted.engine_rpm += random.uniform(50.0, 180.0) * pattern_weight
-        adjusted.dpf_bank1_delta_pressure += random.uniform(4.0, 7.0) * pattern_weight
-        adjusted.exhaust_pressure_bank1 += random.uniform(2.0, 4.0) * pattern_weight
-        adjusted.egr_error += random.uniform(4.0, 10.0) * pattern_weight
+        adjusted.speed_obd = max(0.0, adjusted.speed_obd - random.uniform(4.0, 9.0) * pattern_weight)
+        adjusted.engine_rpm += random.uniform(70.0, 200.0) * pattern_weight
+        adjusted.dpf_bank1_delta_pressure += random.uniform(4.8, 8.5) * pattern_weight
+        adjusted.exhaust_pressure_bank1 += random.uniform(2.6, 4.8) * pattern_weight
+        adjusted.egr_error += random.uniform(5.0, 11.0) * pattern_weight
         adjusted.mass_air_flow_rate *= 1.0 + random.uniform(-0.05, 0.10) * pattern_weight
-        adjusted.dpf_bank1_inlet_temp += random.uniform(20.0, 45.0) * pattern_weight
+        adjusted.dpf_bank1_inlet_temp += random.uniform(2.0, 10.0) * pattern_weight
         logger.info(
             "[SIMULATOR] scenario effect applied scenarioId=DPF_BLOCKAGE dpf=%s->%s exhaust=%s->%s egr_error=%s->%s load=%s->%s",
             before["dpf_bank1_delta_pressure"],
@@ -130,14 +130,14 @@ def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int,
 
     if scenario_id == "EXHAUST_CATALYST_OVERHEAT":
         before = adjusted.to_dict()
-        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(10.0, 18.0) * pattern_weight, 0.0, 100.0)
-        adjusted.fuel_flow_rate += random.uniform(2.0, 4.0) * pattern_weight
-        adjusted.coolant_temp = _clamp(adjusted.coolant_temp + random.uniform(5.0, 10.0) * pattern_weight, 26.0, 112.0)
-        adjusted.engine_rpm += random.uniform(120.0, 260.0) * pattern_weight
-        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(3.0, 6.0) * pattern_weight, -20.0, 80.0)
-        adjusted.dpf_bank1_inlet_temp += random.uniform(180.0, 300.0) * pattern_weight
-        adjusted.exhaust_pressure_bank1 += random.uniform(0.3, 1.0) * pattern_weight
-        adjusted.egr_error += random.uniform(0.5, 2.0) * pattern_weight
+        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(8.0, 14.0) * pattern_weight, 0.0, 100.0)
+        adjusted.fuel_flow_rate += random.uniform(2.0, 3.2) * pattern_weight
+        adjusted.coolant_temp = _clamp(adjusted.coolant_temp + random.uniform(12.0, 20.0) * pattern_weight, 26.0, 120.0)
+        adjusted.engine_rpm += random.uniform(300.0, 600.0) * pattern_weight
+        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(10.0, 18.0) * pattern_weight, -20.0, 95.0)
+        adjusted.dpf_bank1_inlet_temp += random.uniform(380.0, 520.0) * pattern_weight
+        adjusted.exhaust_pressure_bank1 += random.uniform(0.02, 0.08) * pattern_weight
+        adjusted.egr_error += random.uniform(0.02, 0.18) * pattern_weight
         logger.info(
             "[SIMULATOR] scenario effect applied scenarioId=EXHAUST_CATALYST_OVERHEAT dpf_temp=%s->%s exhaust=%s->%s load=%s->%s",
             before["dpf_bank1_inlet_temp"],
@@ -154,17 +154,17 @@ def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int,
         thermal_ramp = min(offset_sec, 9) / 9.0
         adjusted.coolant_temp = _clamp(
             adjusted.coolant_temp
-            + random.uniform(10.0, 18.0) * pattern_weight
-            + random.uniform(4.0, 8.0) * thermal_ramp,
+            + random.uniform(26.0, 38.0) * pattern_weight
+            + random.uniform(12.0, 18.0) * thermal_ramp,
             26.0,
-            114.0,
+            124.0,
         )
-        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(8.0, 14.0) * pattern_weight, 0.0, 100.0)
-        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(5.0, 9.0) * pattern_weight, -20.0, 80.0)
-        adjusted.fuel_flow_rate += random.uniform(1.0, 2.2) * pattern_weight
-        adjusted.engine_rpm += random.uniform(80.0, 180.0) * pattern_weight
-        adjusted.dpf_bank1_inlet_temp += random.uniform(10.0, 25.0) * pattern_weight
-        adjusted.exhaust_pressure_bank1 += random.uniform(0.1, 0.4) * pattern_weight
+        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(4.0, 8.0) * pattern_weight, 0.0, 100.0)
+        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(12.0, 18.0) * pattern_weight, -20.0, 95.0)
+        adjusted.fuel_flow_rate += random.uniform(0.8, 1.8) * pattern_weight
+        adjusted.engine_rpm += random.uniform(40.0, 120.0) * pattern_weight
+        adjusted.dpf_bank1_inlet_temp += random.uniform(0.5, 2.0) * pattern_weight
+        adjusted.exhaust_pressure_bank1 += random.uniform(0.0, 0.03) * pattern_weight
         adjusted.mass_air_flow_rate *= 1.0 + random.uniform(0.03, 0.10) * pattern_weight
         logger.info(
             "[SIMULATOR] scenario effect applied scenarioId=COOLING_DEGRADATION coolant=%s->%s load=%s->%s fuel=%s->%s",

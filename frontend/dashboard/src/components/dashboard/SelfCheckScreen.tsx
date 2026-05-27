@@ -31,15 +31,15 @@ export const SelfCheckScreen = ({
   const showingEvidence = activeInsight === "evidence";
 
   return (
-    <div className="flex h-full flex-col gap-5">
+    <div className="flex h-full min-h-0 flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
           WATCH | {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
         </p>
       </div>
-      <div className="grid flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">
-        <GlassPanel className="flex h-full flex-col gap-5 overflow-hidden">
-          <div className="flex items-start justify-between gap-4">
+      <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">
+        <GlassPanel className="flex h-full min-h-0 flex-col gap-5 overflow-hidden">
+          <div className="shrink-0 flex items-start justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
                 {showingEvidence ? "감지 근거" : "원인 후보 분석"}
@@ -58,7 +58,7 @@ export const SelfCheckScreen = ({
             </button>
           </div>
 
-          <div className="flex-1">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeInsight}

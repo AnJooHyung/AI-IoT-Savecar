@@ -16,11 +16,26 @@ from simulator.app_types import (
     DiagnosisWindowResponse,
     DrivingStateResponse,
 )
-from simulator.dataset_loader import DatasetLoader
+from simulator.dataset_loader import DatasetLoader, PSI_TO_KPA
 from simulator.scenario_effects import SensorState, apply_scenario_effects, base_sensor_state
 
 
 logger = logging.getLogger(__name__)
+
+AI_FEATURE_COOLANT = "EngineCoolantTemperature(\u00B0C)"
+AI_FEATURE_INTAKE_AIR = "IntakeAirTemperature(\u00B0C)"
+AI_FEATURE_TIMING_ADVANCE = "TimingAdvance(\u00B0)"
+AI_FEATURE_ENGINE_LOAD = "EngineLoad(%)"
+AI_FEATURE_ENGINE_RPM = "EngineRPM(RPM)"
+AI_FEATURE_FUEL_HOUR = "FuelFlowRate/Hour(l/hr)"
+AI_FEATURE_FUEL_MINUTE = "FuelFlowRate/Minute(cc/min)"
+AI_FEATURE_MANIFOLD = "IntakeManifoldPressure(psi)"
+AI_FEATURE_TURBO = "TurboBoost&VacuumGauge(psi)"
+AI_FEATURE_SPEED = "Speed(OBD)(KM/h)"
+AI_FEATURE_ENGINE_KW = "EngineKW(AtTheWheels)(KW)"
+AI_FEATURE_HORSEPOWER = "Horsepower(AtTheWheels)(hp)"
+AI_FEATURE_VOLTAGE = "Voltage(OBDAdapter)(V)"
+AI_FEATURE_GPS_DIFF = "GPSvsOBDSpeedDifference(KM/h)"
 
 
 SnapshotSender = Callable[[dict[str, Any]], int]
@@ -206,7 +221,8 @@ class SimulatorService:
 
     def _build_sample_locked(self, control: ControlCommand, offset_sec: int) -> dict[str, Any]:
         sample_at = datetime.now(timezone.utc)
-        sensor = self._next_sensor_state_locked(control, offset_sec)
+        row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
+        sensor = self._next_sensor_state_locked(row, control, offset_sec)
         return {
             "vehicleId": control.vehicleId,
             "timestamp": sample_at.isoformat(),
@@ -219,10 +235,10 @@ class SimulatorService:
             "triggerMode": control.triggerMode,
             "autoDetectEnabled": control.autoDetectEnabled,
             "sensors": self._sensor_to_public_dict(sensor),
+            "aiFeatures": self._build_ai_feature_payload(row, sensor, control, offset_sec),
         }
 
-    def _next_sensor_state_locked(self, control: ControlCommand, offset_sec: int) -> SensorState:
-        row, self.current_index = self.loader.next_row(control.throttle, control.gear, self.current_index)
+    def _next_sensor_state_locked(self, row, control: ControlCommand, offset_sec: int) -> SensorState:
         sensor = base_sensor_state(row)
         sensor = self._apply_driver_input(sensor, control)
         # faultScenarioId is the only input that changes the sensor anomaly pattern.
@@ -256,6 +272,115 @@ class SimulatorService:
         sensor.speed_obd = float(round(speed, 2))
         sensor.engine_rpm = float(round(rpm, 2))
         return sensor
+
+    def _build_ai_feature_payload(
+        self,
+        row,
+        sensor: SensorState,
+        control: ControlCommand,
+        offset_sec: int,
+    ) -> dict[str, float | None]:
+        features = dict(row.feature_values)
+
+        self._assign_feature(features, "EngineCoolantTemperature(", sensor.coolant_temp)
+        self._assign_feature(features, "EngineLoad(%)", sensor.engine_load)
+        self._assign_feature(features, "EngineRPM(RPM)", sensor.engine_rpm)
+        self._assign_feature(features, "FuelFlowRate/Hour(l/hr)", sensor.fuel_flow_rate)
+        self._assign_feature(features, "FuelFlowRate/Minute(cc/min)", sensor.fuel_flow_rate * 1000.0 / 60.0)
+        self._assign_feature(features, "IntakeAirTemperature(", sensor.intake_air_temp)
+        self._assign_feature(features, "IntakeManifoldPressure(psi)", sensor.intake_manifold_pressure / PSI_TO_KPA)
+        self._assign_feature(features, "ThrottlePosition(Manifold)(%)", sensor.throttle_position)
+        self._assign_feature(features, "Speed(OBD)(KM/h)", sensor.speed_obd)
+        self._assign_feature(features, "TurboBoost&VacuumGauge(psi)", (sensor.intake_manifold_pressure / PSI_TO_KPA) - 14.7)
+
+        kw_value = max(0.0, sensor.engine_load * sensor.engine_rpm / 9000.0)
+        self._assign_feature(features, "EngineKW(AtTheWheels)(KW)", kw_value)
+        self._assign_feature(features, "Horsepower(AtTheWheels)(hp)", kw_value * 1.34102209)
+        self._apply_ai_scenario_overrides(features, control.faultScenarioId, offset_sec)
+        return features
+
+    def _apply_ai_scenario_overrides(
+        self,
+        features: dict[str, float | None],
+        scenario_id: str,
+        offset_sec: int,
+    ) -> None:
+        window_pattern = [0.20, 0.42, 0.66, 0.90, 1.00, 1.00, 0.78, 0.58, 0.44, 0.32]
+        weight = window_pattern[offset_sec % len(window_pattern)]
+
+        if scenario_id == "NORMAL":
+            return
+
+        if scenario_id == "DPF_BLOCKAGE":
+            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 1200.0 + 600.0 * weight)
+            self._set_feature(features, AI_FEATURE_FUEL_HOUR, 900.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_FUEL_MINUTE, self._feature_value(features, AI_FEATURE_FUEL_HOUR) * 1000.0 / 60.0)
+            self._set_feature(features, AI_FEATURE_MANIFOLD, 1400.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_TURBO, 1500.0 + 450.0 * weight)
+            self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 4.0 - 3.0 * weight))
+            self._set_feature(features, AI_FEATURE_ENGINE_KW, 1000.0 + 400.0 * weight)
+            self._set_feature(features, AI_FEATURE_HORSEPOWER, self._feature_value(features, AI_FEATURE_ENGINE_KW) * 1.34102209)
+            self._clamp_feature(features, AI_FEATURE_COOLANT, self._feature_value(features, AI_FEATURE_COOLANT), self._feature_value(features, AI_FEATURE_COOLANT) + 3.0)
+            self._clamp_feature(features, AI_FEATURE_INTAKE_AIR, self._feature_value(features, AI_FEATURE_INTAKE_AIR), self._feature_value(features, AI_FEATURE_INTAKE_AIR) + 3.0)
+            return
+
+        if scenario_id == "EXHAUST_CATALYST_OVERHEAT":
+            self._set_feature(features, AI_FEATURE_COOLANT, 1500.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_TIMING_ADVANCE, 1300.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 5000.0 + 1500.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 700.0 + 300.0 * weight)
+            self._set_feature(features, AI_FEATURE_FUEL_HOUR, 650.0 + 250.0 * weight)
+            self._set_feature(features, AI_FEATURE_FUEL_MINUTE, self._feature_value(features, AI_FEATURE_FUEL_HOUR) * 1000.0 / 60.0)
+            self._set_feature(features, AI_FEATURE_ENGINE_KW, 1100.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_HORSEPOWER, self._feature_value(features, AI_FEATURE_ENGINE_KW) * 1.34102209)
+            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1000.0 + 400.0 * weight)
+            self._set_feature(features, AI_FEATURE_TURBO, 180.0 + 50.0 * weight)
+            self._set_feature(features, AI_FEATURE_MANIFOLD, 70.0 + 30.0 * weight)
+            self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 18.0 - 6.0 * weight))
+            return
+
+        if scenario_id == "COOLING_DEGRADATION":
+            thermal_ramp = min(offset_sec, 9) / 9.0
+            self._set_feature(features, AI_FEATURE_COOLANT, 1800.0 + 600.0 * weight + 250.0 * thermal_ramp)
+            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1400.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_VOLTAGE, max(0.0, 1.0 - 0.6 * weight))
+            self._set_feature(features, AI_FEATURE_GPS_DIFF, 1500.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 220.0 + 80.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 900.0 + 250.0 * weight)
+            return
+
+    @staticmethod
+    def _feature_value(features: dict[str, float | None], key: str) -> float:
+        value = features.get(key)
+        return 0.0 if value is None else float(value)
+
+    @staticmethod
+    def _set_feature(features: dict[str, float | None], key: str, value: float) -> None:
+        if key in features:
+            features[key] = float(round(value, 4))
+
+    def _bump_feature(self, features: dict[str, float | None], key: str, minimum: float, maximum: float, weight: float) -> None:
+        if key not in features:
+            return
+        current = self._feature_value(features, key)
+        self._set_feature(features, key, current + ((minimum + maximum) / 2.0) * weight)
+
+    def _multiply_feature(self, features: dict[str, float | None], key: str, minimum: float, maximum: float, weight: float) -> None:
+        if key not in features:
+            return
+        factor = 1.0 + (((minimum + maximum) / 2.0) - 1.0) * weight
+        self._set_feature(features, key, self._feature_value(features, key) * factor)
+
+    def _drop_feature(self, features: dict[str, float | None], key: str, minimum: float, maximum: float, weight: float) -> None:
+        if key not in features:
+            return
+        current = self._feature_value(features, key)
+        self._set_feature(features, key, max(0.0, current - ((minimum + maximum) / 2.0) * weight))
+
+    def _clamp_feature(self, features: dict[str, float | None], key: str, minimum: float, maximum: float) -> None:
+        if key not in features:
+            return
+        self._set_feature(features, key, self._clamp(self._feature_value(features, key), minimum, maximum))
 
     def _apply_driver_input(self, sensor: SensorState, control: ControlCommand) -> SensorState:
         sensor.throttle_position = self._clamp(sensor.throttle_position * 0.35 + control.throttle * 0.65, 0.0, 100.0)
@@ -314,6 +439,7 @@ class SimulatorService:
                         "massAirFlowRate": sample["sensors"]["massAirFlowRate"],
                         "acceleratorPedalPositionD": sample["sensors"]["acceleratorPedalPositionD"],
                     },
+                    "aiFeatures": sample["aiFeatures"],
                     "control": {
                         "gear": sample["gear"],
                         "throttle": float(control.throttle),
@@ -442,3 +568,10 @@ class SimulatorService:
     @staticmethod
     def _clamp(value: float, minimum: float, maximum: float) -> float:
         return max(minimum, min(maximum, value))
+
+    @staticmethod
+    def _assign_feature(features: dict[str, float | None], prefix: str, value: float) -> None:
+        for key in features.keys():
+            if key.startswith(prefix):
+                features[key] = float(round(value, 4))
+                return

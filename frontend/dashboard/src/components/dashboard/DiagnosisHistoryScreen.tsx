@@ -9,7 +9,7 @@ type DiagnosisHistoryScreenProps = {
   selectedDiagnosis: DiagnosisRecordDetail | null;
   loading: boolean;
   onBack: () => void;
-  onSelectDiagnosis: (diagnosisId: string) => void;
+  onSelectDiagnosis: (item: DiagnosisRecordSummary) => void;
   onReserve: () => void;
 };
 
@@ -64,7 +64,7 @@ export const DiagnosisHistoryScreen = ({
                 <button
                   key={item.diagnosisId}
                   type="button"
-                  onClick={() => onSelectDiagnosis(item.diagnosisId)}
+                  onClick={() => onSelectDiagnosis(item)}
                   className={`w-full rounded-[24px] border p-4 text-left transition ${
                     active
                       ? "border-amber-100/20 bg-amber-100/[0.09]"
@@ -81,11 +81,15 @@ export const DiagnosisHistoryScreen = ({
                       <p className="text-sm text-zinc-400">{item.message}</p>
                     </div>
                     <div className="space-y-3 text-right">
-                      <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1 text-[11px] tracking-[0.18em] text-zinc-200">
+                      <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-1 text-[11px] tracking-[0.18em] text-zinc-200">
                         {reviewed ? (
-                          <ShieldCheck size={13} className="text-emerald-100" />
+                          <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                            <ShieldCheck size={13} className="text-emerald-100" />
+                          </span>
                         ) : (
-                          <ShieldAlert size={13} className="text-amber-100" />
+                          <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                            <ShieldAlert size={13} className="text-amber-100" />
+                          </span>
                         )}
                         {reviewed ? "확인 완료" : "미확인"}
                       </span>

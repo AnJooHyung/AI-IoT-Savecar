@@ -48,8 +48,9 @@ export const MainDashboardScreen = ({
                 </h2>
               </div>
               <p className="text-sm leading-7 text-zinc-300">
-                최근 ECU 데이터를 수집해 AI 진단을 진행하고 있습니다. 결과가 준비되면 현재
-                화면에서 바로 안내됩니다.
+                최근 ECU 데이터를 수집해 AI 진단을 진행하고 있습니다.
+                <br />
+                결과가 준비되면 현재 화면에서 바로 안내됩니다.
               </p>
               <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.06] p-5">
                 <div className="flex items-center gap-3">
