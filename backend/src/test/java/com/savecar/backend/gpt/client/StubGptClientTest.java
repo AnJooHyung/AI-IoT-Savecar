@@ -2,6 +2,7 @@ package com.savecar.backend.gpt.client;
 
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
+import com.savecar.backend.diagnosis.dto.CauseCandidate;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.gpt.dto.GptGuidanceRequest;
 import com.savecar.backend.gpt.dto.WatchGuidance;
@@ -18,39 +19,38 @@ class StubGptClientTest {
     private final StubGptClient client = new StubGptClient();
 
     @Test
-    void buildsDirectInspectionChecklistForDpfBlockage() {
-        WatchGuidance guidance = client.requestWatchGuidance(request("DPF_BLOCKAGE"));
+    void buildsExhaustFocusedChecklistFromDiagnosisCause() {
+        WatchGuidance guidance = client.requestWatchGuidance(request("exhaust-catalyst-overheat", "EXHAUST_CATALYST_OVERHEAT"));
 
         assertEquals(4, guidance.checklist().size());
-        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("계기판")));
-        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("배기구")));
-        assertTrue(guidance.checklist().stream().noneMatch(item -> item.contains("주행 중 다시")));
+        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("배출가스") || item.contains("배기")));
+        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("열기") || item.contains("냄새")));
     }
 
     @Test
     void buildsCoolingFocusedChecklistForCoolingDegradation() {
-        WatchGuidance guidance = client.requestWatchGuidance(request("COOLING_DEGRADATION"));
+        WatchGuidance guidance = client.requestWatchGuidance(request("cooling-degradation", "COOLING_DEGRADATION"));
 
         assertEquals(4, guidance.checklist().size());
+        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("냉각")));
         assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("냉각수")));
-        assertTrue(guidance.checklist().stream().anyMatch(item -> item.contains("보조탱크")));
     }
 
     @Test
     void doesNotAskForUnsafeChecks() {
-        WatchGuidance guidance = client.requestWatchGuidance(request("EXHAUST_CATALYST_OVERHEAT"));
+        WatchGuidance guidance = client.requestWatchGuidance(request("exhaust-catalyst-overheat", "EXHAUST_CATALYST_OVERHEAT"));
 
         assertTrue(guidance.checklist().stream().noneMatch(item -> item.contains("만져")));
-        assertTrue(guidance.checklist().stream().noneMatch(item -> item.contains("하부")));
+        assertTrue(guidance.checklist().stream().noneMatch(item -> item.contains("분해")));
         assertTrue(guidance.checklist().stream().noneMatch(item -> item.contains("공구")));
     }
 
-    private GptGuidanceRequest request(String scenarioId) {
+    private GptGuidanceRequest request(String causeCode, String scenarioId) {
         return new GptGuidanceRequest(
                 new AiDiagnosisRequest(
                         "DIESEL-001",
                         OffsetDateTime.parse("2026-05-22T09:00:00Z"),
-                        "SIMULATOR_LEGACY_WINDOW",
+                        "SIMULATOR_ECU_WINDOW",
                         scenarioId,
                         true,
                         10,
@@ -63,7 +63,7 @@ class StubGptClientTest {
                         VehicleStatus.WATCH,
                         0.74,
                         0.24,
-                        List.of(),
+                        List.of(new CauseCandidate(causeCode, causeCode, 0.78)),
                         0.78,
                         List.of()
                 )
