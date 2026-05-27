@@ -168,3 +168,12 @@ cd ../frontend
 - Dashboard websocket URL: `ws://100.86.18.56:8080/ws`
 - Dashboard topics: `/topic/telemetry/light`, `/topic/diagnosis`
 - Current local development default: backend local Python AI diagnosis + stub GPT
+
+## 0528 수정사항
+
+- `final_dataset.csv`는 정상 baseline으로 유지하고, simulator가 10초 ECU window를 만들 때 시나리오별 허용 센서만 이상치로 바꾼다.
+- 배기/촉매 과열은 `EngineCoolantTemperature`, `EngineLoad`, `EngineRPM`, `Speed(OBD)`, `IntakeAirTemperature`, `TimingAdvance`, `TurboBoost`, `FuelFlowRate/Hour`만 변경한다.
+- 냉각 성능 저하는 `EngineCoolantTemperature`, `EngineLoad`, `EngineRPM`, `Speed(OBD)`, `IntakeAirTemperature`, `Voltage`만 변경한다.
+- DPF, EGR, ExhaustPressure 등 허용 목록 밖 센서는 과열/냉각 시나리오에서 건드리지 않도록 정리했다.
+- simulator는 변경된 센서값을 `aiFeatures`에 담아 백엔드로 보내고, 백엔드는 main의 local Python AI 모델 연동으로 `WATCH` 원인을 과열 또는 냉각으로 판단한다.
+- 테스트는 시나리오별 변경 센서 제한, 백엔드 전송 payload, 백엔드 진단 흐름이 깨지지 않는지 확인한다.

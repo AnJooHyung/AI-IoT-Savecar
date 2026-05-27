@@ -3,6 +3,27 @@ from simulator.dataset_loader import DatasetLoader
 from simulator.service import SimulatorService
 
 
+EXHAUST_ALLOWED_AI_FEATURES = {
+    "EngineCoolantTemperature(°C)",
+    "EngineLoad(%)",
+    "EngineRPM(RPM)",
+    "Speed(OBD)(KM/h)",
+    "IntakeAirTemperature(°C)",
+    "TimingAdvance(°)",
+    "TurboBoost&VacuumGauge(psi)",
+    "FuelFlowRate/Hour(l/hr)",
+}
+
+COOLING_ALLOWED_AI_FEATURES = {
+    "EngineCoolantTemperature(°C)",
+    "EngineLoad(%)",
+    "EngineRPM(RPM)",
+    "Speed(OBD)(KM/h)",
+    "IntakeAirTemperature(°C)",
+    "Voltage(OBDAdapter)(V)",
+}
+
+
 def build_service() -> SimulatorService:
     return SimulatorService(
         loader=DatasetLoader(),
@@ -254,6 +275,8 @@ def test_sender_failure_does_not_raise_and_sets_error_state():
 def test_scenarios_produce_distinct_representative_ecu_windows():
     def collect_window(fault_scenario_id: str, scenario_id: str, scenario_label: str, symptoms: list[str]) -> dict:
         service = build_service()
+        service.snapshot_sender = lambda payload: 202
+        service.light_telemetry_sender = lambda payload: 202
         service.apply_control(
             ControlCommand(
                 vehicleId="DIESEL-001",
@@ -279,7 +302,10 @@ def test_scenarios_produce_distinct_representative_ecu_windows():
 
     dpf_delta_mean = sum(sample["derivedSignals"]["dpfBank1DeltaPressure"] for sample in dpf["samples"]) / 10
     dpf_exhaust_mean = sum(sample["derivedSignals"]["exhaustPressureBank1"] for sample in dpf["samples"]) / 10
-    exhaust_inlet_max = max(sample["derivedSignals"]["dpfBank1InletTemperature"] for sample in exhaust["samples"])
+    exhaust_timing_mean = sum(sample["aiFeatures"]["TimingAdvance(°)"] for sample in exhaust["samples"]) / 10
+    exhaust_turbo_mean = sum(sample["aiFeatures"]["TurboBoost&VacuumGauge(psi)"] for sample in exhaust["samples"]) / 10
+    exhaust_fuel_mean = sum(sample["aiFeatures"]["FuelFlowRate/Hour(l/hr)"] for sample in exhaust["samples"]) / 10
+    cooling_voltage_min = min(sample["aiFeatures"]["Voltage(OBDAdapter)(V)"] for sample in cooling["samples"])
     cooling_coolant_delta = (
         cooling["samples"][-1]["rawSignals"]["engineCoolantTemperature"]
         - cooling["samples"][0]["rawSignals"]["engineCoolantTemperature"]
@@ -287,9 +313,62 @@ def test_scenarios_produce_distinct_representative_ecu_windows():
 
     assert dpf_delta_mean > 3.6
     assert dpf_exhaust_mean > 2.4
-    assert exhaust_inlet_max > 520
+    assert exhaust_timing_mean > 1300
+    assert exhaust_turbo_mean > 180
+    assert exhaust_fuel_mean > 650
     assert cooling_coolant_delta > 3.0
+    assert cooling_voltage_min < 1.0
 
     assert dpf_delta_mean > sum(sample["derivedSignals"]["dpfBank1DeltaPressure"] for sample in exhaust["samples"]) / 10
     assert dpf_exhaust_mean > sum(sample["derivedSignals"]["exhaustPressureBank1"] for sample in exhaust["samples"]) / 10
-    assert exhaust_inlet_max > max(sample["derivedSignals"]["dpfBank1InletTemperature"] for sample in dpf["samples"])
+
+
+def test_exhaust_overheat_ai_features_only_change_allowed_sensors():
+    normal = capture_window_payload("NORMAL")
+    exhaust = capture_window_payload("EXHAUST_CATALYST_OVERHEAT")
+
+    assert changed_ai_features(normal, exhaust) <= EXHAUST_ALLOWED_AI_FEATURES
+    assert EXHAUST_ALLOWED_AI_FEATURES <= changed_ai_features(normal, exhaust)
+
+
+def test_cooling_degradation_ai_features_only_change_allowed_sensors():
+    normal = capture_window_payload("NORMAL")
+    cooling = capture_window_payload("COOLING_DEGRADATION")
+
+    assert changed_ai_features(normal, cooling) <= COOLING_ALLOWED_AI_FEATURES
+    assert COOLING_ALLOWED_AI_FEATURES <= changed_ai_features(normal, cooling)
+
+
+def capture_window_payload(fault_scenario_id: str) -> dict:
+    service = build_service()
+    service.snapshot_sender = lambda payload: 202
+    service.light_telemetry_sender = lambda payload: 202
+    service.apply_control(
+        ControlCommand(
+            vehicleId="DIESEL-001",
+            gear="D",
+            faultScenarioId=fault_scenario_id,
+            symptoms=[],
+            triggerMode="AUTO_DETECT",
+            autoDetectEnabled=True,
+            scenarioId="NORMAL" if fault_scenario_id == "NORMAL" else "SMELL_BURNING",
+            scenarioLabel=fault_scenario_id,
+            scenarioActive=fault_scenario_id != "NORMAL",
+            throttle=45,
+            brake=0,
+        )
+    )
+    for _ in range(10):
+        service.sampling_tick()
+    return service.last_completed_driving_window
+
+
+def changed_ai_features(baseline: dict, scenario: dict) -> set[str]:
+    changed = set()
+    for baseline_sample, scenario_sample in zip(baseline["samples"], scenario["samples"], strict=True):
+        baseline_features = baseline_sample["aiFeatures"]
+        scenario_features = scenario_sample["aiFeatures"]
+        for key, value in scenario_features.items():
+            if value != baseline_features.get(key):
+                changed.add(key)
+    return changed
