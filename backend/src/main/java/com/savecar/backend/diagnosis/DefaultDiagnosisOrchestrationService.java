@@ -21,12 +21,9 @@ import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import com.savecar.backend.websocket.DashboardPushService;
 import com.savecar.backend.websocket.DiagnosisMessageContext;
 import com.savecar.backend.diagnosis.client.DiagnosisClient;
-import com.savecar.backend.diagnosis.dto.AiAirIntakeEcu;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.AiDrivingState;
-import com.savecar.backend.diagnosis.dto.AiEngineEcu;
-import com.savecar.backend.diagnosis.dto.AiExhaustEcu;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -286,23 +283,6 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                         sample.rawSignals().speedObd().intValue(),
                         sample.rawSignals().engineRpm().intValue(),
                         sample.control().gear()
-                ),
-                new AiEngineEcu(
-                        sample.rawSignals().engineLoad(),
-                        sample.rawSignals().engineCoolantTemperature(),
-                        sample.rawSignals().fuelFlowRatePerHour()
-                ),
-                new AiAirIntakeEcu(
-                        sample.derivedSignals().massAirFlowRate(),
-                        sample.rawSignals().intakeAirTemperature(),
-                        sample.rawSignals().intakeManifoldPressure()
-                ),
-                new AiExhaustEcu(
-                        sample.derivedSignals().egrCommanded(),
-                        sample.derivedSignals().egrError(),
-                        sample.derivedSignals().exhaustPressureBank1(),
-                        sample.derivedSignals().dpfBank1DeltaPressure(),
-                        sample.derivedSignals().dpfBank1InletTemperature()
                 ),
                 sample.aiFeatures() == null ? Map.of() : sample.aiFeatures()
         );

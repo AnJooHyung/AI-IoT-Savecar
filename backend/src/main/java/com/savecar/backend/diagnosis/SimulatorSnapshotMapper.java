@@ -1,11 +1,8 @@
 package com.savecar.backend.diagnosis;
 
-import com.savecar.backend.diagnosis.dto.AiAirIntakeEcu;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.AiDrivingState;
-import com.savecar.backend.diagnosis.dto.AiEngineEcu;
-import com.savecar.backend.diagnosis.dto.AiExhaustEcu;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -36,23 +33,6 @@ public class SimulatorSnapshotMapper {
                                         sample.driving().speed(),
                                         sample.driving().rpm(),
                                         sample.driving().gear()
-                                ),
-                                new AiEngineEcu(
-                                        sample.ecuGroups().engineEcu().engineLoad(),
-                                        sample.ecuGroups().engineEcu().coolantTemp(),
-                                        sample.ecuGroups().engineEcu().fuelFlowRate()
-                                ),
-                                new AiAirIntakeEcu(
-                                        sample.ecuGroups().airIntakeEcu().maf(),
-                                        sample.ecuGroups().airIntakeEcu().intakeAirTemp(),
-                                        sample.ecuGroups().airIntakeEcu().intakeManifoldPressure()
-                                ),
-                                new AiExhaustEcu(
-                                        sample.ecuGroups().exhaustEcu().egrCommanded(),
-                                        sample.ecuGroups().exhaustEcu().egrError(),
-                                        sample.ecuGroups().exhaustEcu().exhaustPressureBank1(),
-                                        sample.ecuGroups().exhaustEcu().dpfBank1DeltaPressure(),
-                                        sample.ecuGroups().exhaustEcu().dpfBank1InletTemp()
                                 ),
                                 Map.of()
                         ))

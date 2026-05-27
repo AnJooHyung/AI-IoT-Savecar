@@ -1,16 +1,15 @@
 package com.savecar.backend.diagnosis.client;
 
 import com.savecar.backend.common.VehicleStatus;
-import com.savecar.backend.diagnosis.dto.AiAirIntakeEcu;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
-import com.savecar.backend.diagnosis.dto.AiEngineEcu;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +19,11 @@ public class StubDiagnosisClient implements DiagnosisClient {
 
     private static final String EXHAUST = "EXHAUST_CATALYST_OVERHEAT";
     private static final String COOLING = "COOLING_DEGRADATION";
+
+    private static final String COOLANT_KEY = "EngineCoolantTemperature(\u00B0C)";
+    private static final String LOAD_KEY = "EngineLoad(%)";
+    private static final String FUEL_KEY = "FuelFlowRate/Hour(l/hr)";
+    private static final String INTAKE_KEY = "IntakeAirTemperature(\u00B0C)";
 
     @Override
     public DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
@@ -46,17 +50,15 @@ public class StubDiagnosisClient implements DiagnosisClient {
 
     private List<EvidenceItem> buildEvidence(AiDiagnosisSample sample, boolean exhaustScenario) {
         List<EvidenceItem> evidence = new ArrayList<>();
-        AiEngineEcu engine = sample.engineEcu();
-        AiAirIntakeEcu air = sample.airIntakeEcu();
+        Map<String, Double> features = sample.modelFeatures();
+        if (features == null || features.isEmpty()) {
+            return evidence;
+        }
 
-        if (engine != null) {
-            addEvidence(evidence, "engineCoolantTemperature", engine.coolantTemp(), 90.0);
-            addEvidence(evidence, "engineLoad", engine.engineLoad(), 28.0);
-            addEvidence(evidence, "fuelFlowRatePerHour", engine.fuelFlowRate(), exhaustScenario ? 5.0 : 3.5);
-        }
-        if (air != null) {
-            addEvidence(evidence, "intakeAirTemperature", air.intakeAirTemp(), 40.0);
-        }
+        addEvidence(evidence, COOLANT_KEY, features.get(COOLANT_KEY), 90.0);
+        addEvidence(evidence, LOAD_KEY, features.get(LOAD_KEY), 28.0);
+        addEvidence(evidence, FUEL_KEY, features.get(FUEL_KEY), exhaustScenario ? 5.0 : 3.5);
+        addEvidence(evidence, INTAKE_KEY, features.get(INTAKE_KEY), 40.0);
         return evidence;
     }
 
@@ -72,10 +74,12 @@ public class StubDiagnosisClient implements DiagnosisClient {
     }
 
     private String toScenarioLabel(String scenarioId) {
-        return switch (scenarioId) {
-            case EXHAUST -> "배기/촉매 과열";
-            case COOLING -> "냉각 성능 저하";
-            default -> "정상 주행 상태";
-        };
+        if (EXHAUST.equals(scenarioId)) {
+            return "\uBC30\uAE30/\uCD09\uB9E4 \uACFC\uC5F4";
+        }
+        if (COOLING.equals(scenarioId)) {
+            return "\uB0C9\uAC01 \uC131\uB2A5 \uC800\uD558";
+        }
+        return "\uC815\uC0C1 \uC8FC\uD589 \uC0C1\uD0DC";
     }
 }
