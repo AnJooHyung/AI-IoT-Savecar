@@ -57,7 +57,7 @@ class SensorDataControllerTest {
 
     @Test
     void acceptsTrackBWindowPayload() throws Exception {
-        EcuWindowRequest request = sampleWindow("DIESEL-001", "DPF_BLOCKAGE", "2026-05-14T12:00:00Z");
+        EcuWindowRequest request = sampleWindow("DIESEL-001", "EXHAUST_CATALYST_OVERHEAT", "2026-05-14T12:00:00Z");
 
         mockMvc.perform(post("/api/diagnosis/track-b/auto")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -35,7 +35,6 @@ savecar:
     model-path: ${SAVECAR_AI_MODEL_PATH:C:/Capstone/AI/autoencoder_model.pth}
     process-timeout-seconds: ${SAVECAR_DIAGNOSIS_PROCESS_TIMEOUT_SECONDS:20}
     local-anomaly-ratio-threshold: ${SAVECAR_LOCAL_ANOMALY_RATIO_THRESHOLD:0.075}
-    local-problem-feature-minimum: ${SAVECAR_LOCAL_PROBLEM_FEATURE_MINIMUM:4}
     manual-window-seconds: ${SAVECAR_MANUAL_DIAGNOSIS_WINDOW_SECONDS:10}
     manual-pinned-window-max-age-seconds: ${SAVECAR_MANUAL_PINNED_WINDOW_MAX_AGE_SECONDS:30}
     auto-watch-cooldown-seconds: ${SAVECAR_AUTO_WATCH_COOLDOWN_SECONDS:300}
