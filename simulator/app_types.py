@@ -143,6 +143,7 @@ class EcuWindowSamplePayload(BaseModel):
     timestamp: str
     rawSignals: RawSignalsPayload
     derivedSignals: DerivedSignalsPayload
+    aiFeatures: dict[str, float | None] = Field(default_factory=dict)
     control: ControlSnapshotPayload
 
 

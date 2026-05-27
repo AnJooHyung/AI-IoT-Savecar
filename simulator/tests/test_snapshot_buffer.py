@@ -249,3 +249,47 @@ def test_sender_failure_does_not_raise_and_sets_error_state():
     assert status.sampleCount == 0
     assert status.lastSendStatus is None
     assert "backend unavailable" in (status.lastSendError or "")
+
+
+def test_scenarios_produce_distinct_representative_ecu_windows():
+    def collect_window(fault_scenario_id: str, scenario_id: str, scenario_label: str, symptoms: list[str]) -> dict:
+        service = build_service()
+        service.apply_control(
+            ControlCommand(
+                vehicleId="DIESEL-001",
+                gear="D",
+                faultScenarioId=fault_scenario_id,
+                symptoms=symptoms,
+                triggerMode="AUTO_DETECT",
+                autoDetectEnabled=True,
+                scenarioId=scenario_id,
+                scenarioLabel=scenario_label,
+                scenarioActive=fault_scenario_id != "NORMAL",
+                throttle=45,
+                brake=0,
+            )
+        )
+        for _ in range(10):
+            service.sampling_tick()
+        return service.last_completed_driving_window
+
+    dpf = collect_window("DPF_BLOCKAGE", "SMELL_EXHAUST", "DPF 막힘", ["EXHAUST_SMELL"])
+    exhaust = collect_window("EXHAUST_CATALYST_OVERHEAT", "SMELL_BURNING", "배기/촉매 과열", ["BURNING_SMELL"])
+    cooling = collect_window("COOLING_DEGRADATION", "SMELL_FUEL", "냉각성능 저하", [])
+
+    dpf_delta_mean = sum(sample["derivedSignals"]["dpfBank1DeltaPressure"] for sample in dpf["samples"]) / 10
+    dpf_exhaust_mean = sum(sample["derivedSignals"]["exhaustPressureBank1"] for sample in dpf["samples"]) / 10
+    exhaust_inlet_max = max(sample["derivedSignals"]["dpfBank1InletTemperature"] for sample in exhaust["samples"])
+    cooling_coolant_delta = (
+        cooling["samples"][-1]["rawSignals"]["engineCoolantTemperature"]
+        - cooling["samples"][0]["rawSignals"]["engineCoolantTemperature"]
+    )
+
+    assert dpf_delta_mean > 3.6
+    assert dpf_exhaust_mean > 2.4
+    assert exhaust_inlet_max > 520
+    assert cooling_coolant_delta > 3.0
+
+    assert dpf_delta_mean > sum(sample["derivedSignals"]["dpfBank1DeltaPressure"] for sample in exhaust["samples"]) / 10
+    assert dpf_exhaust_mean > sum(sample["derivedSignals"]["exhaustPressureBank1"] for sample in exhaust["samples"]) / 10
+    assert exhaust_inlet_max > max(sample["derivedSignals"]["dpfBank1InletTemperature"] for sample in dpf["samples"])

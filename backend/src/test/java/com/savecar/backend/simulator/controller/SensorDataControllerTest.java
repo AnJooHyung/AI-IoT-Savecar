@@ -16,6 +16,7 @@ import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotSample;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -130,12 +131,14 @@ class SensorDataControllerTest {
                                 start,
                                 new EcuWindowRawSignals(2200.0, 48.0, 42.0, 90.0, 42.0, 6.8, 35.0, 84.0),
                                 new EcuWindowDerivedSignals(18.0, 7.1, 2.8, 3.9, 465.0, 11.2, 33.0),
+                                Map.of(),
                                 new EcuWindowControlSnapshot("D", 45.0, 0.0)
                         ),
                         new EcuWindowSample(
                                 start.plusSeconds(1),
                                 new EcuWindowRawSignals(2240.0, 49.0, 43.0, 91.0, 43.0, 7.0, 36.0, 85.0),
                                 new EcuWindowDerivedSignals(18.2, 7.3, 2.9, 4.0, 470.0, 11.3, 34.0),
+                                Map.of(),
                                 new EcuWindowControlSnapshot("D", 45.0, 0.0)
                         )
                 )

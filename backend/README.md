@@ -9,8 +9,23 @@
 - `POST /api/diagnosis/track-b/auto` accepts the sequence-based `EcuWindow` body.
 - `GET /simulator/diagnosis-window/latest` also returns the same `EcuWindow` structure for manual diagnosis reuse.
 - `scenarioTag`, `faultScenarioId`, and `symptoms` remain in the payload as metadata only.
+- Each Track B sample now also carries `aiFeatures`, which mirrors the AI model feature set from `final_dataset.csv`.
 - Backend diagnosis does not classify by `scenarioTag`; it classifies by the ECU signal sequence itself.
 - Simulator fault selection is used only to generate a stronger sensor anomaly pattern. The backend chooses the final fault scenario from ECU values alone.
+
+## Local AI Runtime
+- Default diagnosis mode is now `python-local`.
+- Spring Boot does not call a separate FastAPI server.
+- Instead, backend launches `backend/python/ai_runner.py` as a local Python subprocess and passes one 10-step window.
+- Required config:
+  - `savecar.diagnosis.python-executable`
+  - `savecar.diagnosis.python-runner-path`
+  - `savecar.diagnosis.ai-package-dir`
+  - `savecar.diagnosis.model-path`
+- The local AI model is used as:
+  - anomaly detector
+  - problem feature generator
+- Final Savecar scenario mapping (`DPF_BLOCKAGE`, `EXHAUST_CATALYST_OVERHEAT`, `COOLING_DEGRADATION`) is still decided inside backend.
 
 ## Rule-based Diagnosis Summary
 - Primary diagnosis input:

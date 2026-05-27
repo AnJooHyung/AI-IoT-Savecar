@@ -58,6 +58,7 @@ class BaseSensorRow:
     fuel_flow_rate: float
     throttle_position: float
     intake_manifold_pressure: float
+    feature_values: dict[str, float | None]
 
 
 class DatasetLoader:
@@ -87,6 +88,7 @@ class DatasetLoader:
                     fuel_flow_rate=values["fuel_flow_rate"] or 0.0,
                     throttle_position=values["throttle_position"] or 0.0,
                     intake_manifold_pressure=(values["intake_manifold_pressure"] or 0.0) * PSI_TO_KPA,
+                    feature_values={key.lstrip("\ufeff"): _to_float(value) for key, value in raw_row.items()},
                 )
                 rows.append(row)
 

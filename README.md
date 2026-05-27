@@ -167,4 +167,4 @@ cd ../frontend
 - Manual diagnosis request: `POST http://100.86.18.56:8080/api/diagnoses/manual`
 - Dashboard websocket URL: `ws://100.86.18.56:8080/ws`
 - Dashboard topics: `/topic/telemetry/light`, `/topic/diagnosis`
-- Current local development default: backend stub diagnosis + stub GPT
+- Current local development default: backend local Python AI diagnosis + stub GPT

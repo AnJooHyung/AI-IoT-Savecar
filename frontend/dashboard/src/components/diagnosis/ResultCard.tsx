@@ -44,7 +44,7 @@ export const ResultCard = ({
       <>
         <div className="shrink-0">
           <p className="text-xs uppercase tracking-[0.3em] text-zinc-500">현재 원인</p>
-          <h3 className="mt-3 font-display text-4xl text-amber-100">
+          <h3 className="mt-3 font-display text-3xl text-amber-100">
             {solution.primaryCause} 가능성 {solution.probability}%
           </h3>
         </div>
