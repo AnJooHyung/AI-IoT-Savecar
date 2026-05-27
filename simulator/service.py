@@ -286,16 +286,13 @@ class SimulatorService:
         self._assign_feature(features, "EngineLoad(%)", sensor.engine_load)
         self._assign_feature(features, "EngineRPM(RPM)", sensor.engine_rpm)
         self._assign_feature(features, "FuelFlowRate/Hour(l/hr)", sensor.fuel_flow_rate)
-        self._assign_feature(features, "FuelFlowRate/Minute(cc/min)", sensor.fuel_flow_rate * 1000.0 / 60.0)
         self._assign_feature(features, "IntakeAirTemperature(", sensor.intake_air_temp)
         self._assign_feature(features, "IntakeManifoldPressure(psi)", sensor.intake_manifold_pressure / PSI_TO_KPA)
         self._assign_feature(features, "ThrottlePosition(Manifold)(%)", sensor.throttle_position)
+        self._assign_feature(features, "TimingAdvance(", sensor.timing_advance)
+        self._assign_feature(features, "TurboBoost&VacuumGauge(psi)", sensor.turbo_boost)
         self._assign_feature(features, "Speed(OBD)(KM/h)", sensor.speed_obd)
-        self._assign_feature(features, "TurboBoost&VacuumGauge(psi)", (sensor.intake_manifold_pressure / PSI_TO_KPA) - 14.7)
-
-        kw_value = max(0.0, sensor.engine_load * sensor.engine_rpm / 9000.0)
-        self._assign_feature(features, "EngineKW(AtTheWheels)(KW)", kw_value)
-        self._assign_feature(features, "Horsepower(AtTheWheels)(hp)", kw_value * 1.34102209)
+        self._assign_feature(features, "Voltage(OBDAdapter)(V)", sensor.voltage)
         self._apply_ai_scenario_overrides(features, control.faultScenarioId, offset_sec)
         return features
 
@@ -330,12 +327,8 @@ class SimulatorService:
             self._set_feature(features, AI_FEATURE_ENGINE_RPM, 5000.0 + 1500.0 * weight)
             self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 700.0 + 300.0 * weight)
             self._set_feature(features, AI_FEATURE_FUEL_HOUR, 650.0 + 250.0 * weight)
-            self._set_feature(features, AI_FEATURE_FUEL_MINUTE, self._feature_value(features, AI_FEATURE_FUEL_HOUR) * 1000.0 / 60.0)
-            self._set_feature(features, AI_FEATURE_ENGINE_KW, 1100.0 + 500.0 * weight)
-            self._set_feature(features, AI_FEATURE_HORSEPOWER, self._feature_value(features, AI_FEATURE_ENGINE_KW) * 1.34102209)
             self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1000.0 + 400.0 * weight)
             self._set_feature(features, AI_FEATURE_TURBO, 180.0 + 50.0 * weight)
-            self._set_feature(features, AI_FEATURE_MANIFOLD, 70.0 + 30.0 * weight)
             self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 18.0 - 6.0 * weight))
             return
 
@@ -344,9 +337,9 @@ class SimulatorService:
             self._set_feature(features, AI_FEATURE_COOLANT, 1800.0 + 600.0 * weight + 250.0 * thermal_ramp)
             self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1400.0 + 500.0 * weight)
             self._set_feature(features, AI_FEATURE_VOLTAGE, max(0.0, 1.0 - 0.6 * weight))
-            self._set_feature(features, AI_FEATURE_GPS_DIFF, 1500.0 + 500.0 * weight)
             self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 220.0 + 80.0 * weight)
             self._set_feature(features, AI_FEATURE_ENGINE_RPM, 900.0 + 250.0 * weight)
+            self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 18.0 - 4.0 * weight))
             return
 
     @staticmethod
@@ -556,6 +549,9 @@ class SimulatorService:
             "engineCoolantTemperature": round(sensor.coolant_temp, 2),
             "intakeAirTemperature": round(sensor.intake_air_temp, 2),
             "fuelFlowRatePerHour": round(sensor.fuel_flow_rate, 2),
+            "timingAdvance": round(sensor.timing_advance, 2),
+            "turboBoost": round(sensor.turbo_boost, 2),
+            "voltage": round(sensor.voltage, 2),
             "massAirFlowRate": round(sensor.mass_air_flow_rate, 2),
             "egrCommanded": round(sensor.egr_commanded, 2),
             "egrError": round(sensor.egr_error, 2),

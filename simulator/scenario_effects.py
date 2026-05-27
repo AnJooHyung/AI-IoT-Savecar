@@ -24,6 +24,9 @@ class SensorState:
     fuel_flow_rate: float
     throttle_position: float
     intake_manifold_pressure: float
+    timing_advance: float
+    turbo_boost: float
+    voltage: float
     egr_commanded: float
     egr_error: float
     exhaust_pressure_bank1: float
@@ -54,6 +57,9 @@ def base_sensor_state(row: BaseSensorRow) -> SensorState:
         fuel_flow_rate=row.fuel_flow_rate,
         throttle_position=row.throttle_position,
         intake_manifold_pressure=row.intake_manifold_pressure,
+        timing_advance=row.timing_advance,
+        turbo_boost=row.turbo_boost,
+        voltage=row.voltage,
         egr_commanded=egr_commanded,
         egr_error=egr_error,
         exhaust_pressure_bank1=exhaust_pressure_bank1,
@@ -130,22 +136,22 @@ def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int,
 
     if scenario_id == "EXHAUST_CATALYST_OVERHEAT":
         before = adjusted.to_dict()
-        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(8.0, 14.0) * pattern_weight, 0.0, 100.0)
-        adjusted.fuel_flow_rate += random.uniform(2.0, 3.2) * pattern_weight
         adjusted.coolant_temp = _clamp(adjusted.coolant_temp + random.uniform(12.0, 20.0) * pattern_weight, 26.0, 120.0)
+        adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(8.0, 14.0) * pattern_weight, 0.0, 100.0)
         adjusted.engine_rpm += random.uniform(300.0, 600.0) * pattern_weight
+        adjusted.speed_obd = max(0.0, adjusted.speed_obd - random.uniform(3.0, 8.0) * pattern_weight)
         adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(10.0, 18.0) * pattern_weight, -20.0, 95.0)
-        adjusted.dpf_bank1_inlet_temp += random.uniform(380.0, 520.0) * pattern_weight
-        adjusted.exhaust_pressure_bank1 += random.uniform(0.02, 0.08) * pattern_weight
-        adjusted.egr_error += random.uniform(0.02, 0.18) * pattern_weight
+        adjusted.timing_advance += random.uniform(4.0, 9.0) * pattern_weight
+        adjusted.turbo_boost += random.uniform(3.0, 7.0) * pattern_weight
+        adjusted.fuel_flow_rate += random.uniform(2.0, 3.2) * pattern_weight
         logger.info(
-            "[SIMULATOR] scenario effect applied scenarioId=EXHAUST_CATALYST_OVERHEAT dpf_temp=%s->%s exhaust=%s->%s load=%s->%s",
-            before["dpf_bank1_inlet_temp"],
-            adjusted.dpf_bank1_inlet_temp,
-            before["exhaust_pressure_bank1"],
-            adjusted.exhaust_pressure_bank1,
+            "[SIMULATOR] scenario effect applied scenarioId=EXHAUST_CATALYST_OVERHEAT coolant=%s->%s load=%s->%s fuel=%s->%s",
+            before["coolant_temp"],
+            adjusted.coolant_temp,
             before["engine_load"],
             adjusted.engine_load,
+            before["fuel_flow_rate"],
+            adjusted.fuel_flow_rate,
         )
         return adjusted
 
@@ -160,20 +166,18 @@ def apply_scenario_effects(sensor: SensorState, scenario_id: str, throttle: int,
             124.0,
         )
         adjusted.engine_load = _clamp(adjusted.engine_load + random.uniform(4.0, 8.0) * pattern_weight, 0.0, 100.0)
-        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(12.0, 18.0) * pattern_weight, -20.0, 95.0)
-        adjusted.fuel_flow_rate += random.uniform(0.8, 1.8) * pattern_weight
         adjusted.engine_rpm += random.uniform(40.0, 120.0) * pattern_weight
-        adjusted.dpf_bank1_inlet_temp += random.uniform(0.5, 2.0) * pattern_weight
-        adjusted.exhaust_pressure_bank1 += random.uniform(0.0, 0.03) * pattern_weight
-        adjusted.mass_air_flow_rate *= 1.0 + random.uniform(0.03, 0.10) * pattern_weight
+        adjusted.speed_obd = max(0.0, adjusted.speed_obd - random.uniform(2.0, 6.0) * pattern_weight)
+        adjusted.intake_air_temp = _clamp(adjusted.intake_air_temp + random.uniform(12.0, 18.0) * pattern_weight, -20.0, 95.0)
+        adjusted.voltage = _clamp(adjusted.voltage - random.uniform(0.6, 1.4) * pattern_weight, 9.0, 15.5)
         logger.info(
-            "[SIMULATOR] scenario effect applied scenarioId=COOLING_DEGRADATION coolant=%s->%s load=%s->%s fuel=%s->%s",
+            "[SIMULATOR] scenario effect applied scenarioId=COOLING_DEGRADATION coolant=%s->%s load=%s->%s voltage=%s->%s",
             before["coolant_temp"],
             adjusted.coolant_temp,
             before["engine_load"],
             adjusted.engine_load,
-            before["fuel_flow_rate"],
-            adjusted.fuel_flow_rate,
+            before["voltage"],
+            adjusted.voltage,
         )
         return adjusted
 
