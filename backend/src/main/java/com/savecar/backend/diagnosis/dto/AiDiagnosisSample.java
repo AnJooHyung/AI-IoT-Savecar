@@ -8,9 +8,6 @@ import java.util.Map;
 public record AiDiagnosisSample(
         int offsetSec,
         AiDrivingState driving,
-        AiEngineEcu engineEcu,
-        AiAirIntakeEcu airIntakeEcu,
-        AiExhaustEcu exhaustEcu,
         Map<String, Double> modelFeatures
 ) {
 }
