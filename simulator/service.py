@@ -267,11 +267,16 @@ class SimulatorService:
             rpm = min(2200.0, max(850.0, rpm))
 
         if control.gear == "D":
+            if speed <= 0 and control.brake < 70:
+                speed = self._minimum_drive_speed(control)
             self.km += max(0.0, speed) / 3600
 
         sensor.speed_obd = float(round(speed, 2))
         sensor.engine_rpm = float(round(rpm, 2))
         return sensor
+
+    def _minimum_drive_speed(self, control: ControlCommand) -> float:
+        return self._clamp(control.throttle * 0.45, 10.0, 30.0)
 
     def _build_ai_feature_payload(
         self,
@@ -293,17 +298,19 @@ class SimulatorService:
         self._assign_feature(features, "TurboBoost&VacuumGauge(psi)", sensor.turbo_boost)
         self._assign_feature(features, "Speed(OBD)(KM/h)", sensor.speed_obd)
         self._assign_feature(features, "Voltage(OBDAdapter)(V)", sensor.voltage)
-        self._apply_ai_scenario_overrides(features, control.faultScenarioId, offset_sec)
+        self._apply_ai_scenario_overrides(features, control, offset_sec)
         return features
 
     def _apply_ai_scenario_overrides(
         self,
         features: dict[str, float | None],
-        scenario_id: str,
+        control: ControlCommand,
         offset_sec: int,
     ) -> None:
+        scenario_id = control.faultScenarioId
         window_pattern = [0.20, 0.42, 0.66, 0.90, 1.00, 1.00, 0.78, 0.58, 0.44, 0.32]
         weight = window_pattern[offset_sec % len(window_pattern)]
+        minimum_ai_drive_speed = self._minimum_drive_speed(control) if control.gear == "D" and control.brake < 70 else 0.0
 
         if scenario_id == "NORMAL":
             return
@@ -322,24 +329,24 @@ class SimulatorService:
             return
 
         if scenario_id == "EXHAUST_CATALYST_OVERHEAT":
-            self._set_feature(features, AI_FEATURE_COOLANT, 1500.0 + 500.0 * weight)
-            self._set_feature(features, AI_FEATURE_TIMING_ADVANCE, 1300.0 + 500.0 * weight)
-            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 5000.0 + 1500.0 * weight)
-            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 700.0 + 300.0 * weight)
-            self._set_feature(features, AI_FEATURE_FUEL_HOUR, 650.0 + 250.0 * weight)
-            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1000.0 + 400.0 * weight)
-            self._set_feature(features, AI_FEATURE_TURBO, 180.0 + 50.0 * weight)
-            self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 18.0 - 6.0 * weight))
+            self._set_feature(features, AI_FEATURE_COOLANT, 2200.0 + 900.0 * weight)
+            self._set_feature(features, AI_FEATURE_TIMING_ADVANCE, 1800.0 + 800.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 6500.0 + 1800.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 1200.0 + 600.0 * weight)
+            self._set_feature(features, AI_FEATURE_FUEL_HOUR, 1100.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1800.0 + 700.0 * weight)
+            self._set_feature(features, AI_FEATURE_TURBO, 1300.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_SPEED, max(minimum_ai_drive_speed, 18.0 - 6.0 * weight))
             return
 
         if scenario_id == "COOLING_DEGRADATION":
             thermal_ramp = min(offset_sec, 9) / 9.0
-            self._set_feature(features, AI_FEATURE_COOLANT, 1800.0 + 600.0 * weight + 250.0 * thermal_ramp)
-            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 1400.0 + 500.0 * weight)
-            self._set_feature(features, AI_FEATURE_VOLTAGE, max(0.0, 1.0 - 0.6 * weight))
-            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 220.0 + 80.0 * weight)
-            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 900.0 + 250.0 * weight)
-            self._set_feature(features, AI_FEATURE_SPEED, max(0.0, 18.0 - 4.0 * weight))
+            self._set_feature(features, AI_FEATURE_COOLANT, 2400.0 + 900.0 * weight + 300.0 * thermal_ramp)
+            self._set_feature(features, AI_FEATURE_INTAKE_AIR, 2000.0 + 800.0 * weight)
+            self._set_feature(features, AI_FEATURE_VOLTAGE, max(0.0, 0.45 - 0.35 * weight))
+            self._set_feature(features, AI_FEATURE_ENGINE_LOAD, 1100.0 + 500.0 * weight)
+            self._set_feature(features, AI_FEATURE_ENGINE_RPM, 2200.0 + 800.0 * weight)
+            self._set_feature(features, AI_FEATURE_SPEED, max(minimum_ai_drive_speed, 18.0 - 4.0 * weight))
             return
 
     @staticmethod

@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
 @ConditionalOnProperty(name = "savecar.diagnosis.mode", havingValue = "python-local")
 public class PythonProcessDiagnosisClient implements DiagnosisClient {
 
-    private static final Logger log = LoggerFactory.getLogger(PythonProcessDiagnosisClient.class);
+    private static final Logger logger = LoggerFactory.getLogger(PythonProcessDiagnosisClient.class);
 
     private static final String SCENARIO_EXHAUST = "EXHAUST_CATALYST_OVERHEAT";
     private static final String SCENARIO_COOLING = "COOLING_DEGRADATION";
@@ -104,7 +104,7 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
             synchronized (workerMonitor) {
                 destroyWorkerLocked();
             }
-            log.warn("Local AI worker warm-up failed during startup. The worker will be retried lazily on first diagnosis request.", exception);
+            logger.warn("Local AI worker warm-up failed during startup. The worker will be retried lazily on first diagnosis request.", exception);
         }
     }
 
@@ -125,7 +125,13 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
             return normalResult(request, List.of());
         }
 
-        PythonPrediction prediction = invokePredictor(request.samples().stream().map(AiDiagnosisSample::modelFeatures).toList());
+        PythonPrediction prediction;
+        try {
+            prediction = invokePredictor(request.samples().stream().map(AiDiagnosisSample::modelFeatures).toList());
+        } catch (IllegalStateException e) {
+            logger.warn("Local AI model unavailable. Falling back to scenario-based diagnosis. scenarioId={}", request.scenarioId(), e);
+            return fallbackResult(request);
+        }
         NormalizedPrediction normalized = NormalizedPrediction.from(prediction);
         double anomalyRatio = prediction.windowError() / safeThreshold(prediction.windowThreshold());
         boolean anomalyTriggered = prediction.isAnomaly()
@@ -303,6 +309,68 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
                 0.97,
                 evidence
         );
+    }
+
+    private DiagnosisResult fallbackResult(AiDiagnosisRequest request) {
+        if (!request.scenarioActive()) {
+            return normalResult(request, List.of());
+        }
+
+        String scenario = switch (request.scenarioId()) {
+            case SCENARIO_EXHAUST -> SCENARIO_EXHAUST;
+            case SCENARIO_COOLING -> SCENARIO_COOLING;
+            default -> null;
+        };
+
+        if (scenario == null) {
+            return normalResult(request, List.of());
+        }
+
+        return new DiagnosisResult(
+                request.vehicleId(),
+                request.timestamp().toInstant(),
+                VehicleStatus.WATCH,
+                0.82,
+                0.18,
+                List.of(new CauseCandidate(
+                        toCauseCode(scenario),
+                        localizeScenario(scenario),
+                        0.82
+                )),
+                0.88,
+                buildFallbackEvidence(request, scenario)
+        );
+    }
+
+    private List<EvidenceItem> buildFallbackEvidence(AiDiagnosisRequest request, String scenario) {
+        if (request.samples().isEmpty() || request.samples().get(request.samples().size() - 1).modelFeatures() == null) {
+            return List.of();
+        }
+
+        Map<String, Double> latestFeatures = request.samples().get(request.samples().size() - 1).modelFeatures();
+        Set<String> allowedFeatures = switch (scenario) {
+            case SCENARIO_EXHAUST -> orderedSet(
+                    "TimingAdvance(\u00B0)",
+                    "TurboBoost&VacuumGauge(psi)",
+                    "FuelFlowRate/Hour(l/hr)",
+                    "EngineCoolantTemperature(\u00B0C)",
+                    "EngineLoad(%)"
+            );
+            case SCENARIO_COOLING -> orderedSet(
+                    "Voltage(OBDAdapter)(V)",
+                    "EngineCoolantTemperature(\u00B0C)",
+                    "IntakeAirTemperature(\u00B0C)",
+                    "EngineLoad(%)",
+                    "EngineRPM(RPM)"
+            );
+            default -> Set.of();
+        };
+
+        return allowedFeatures.stream()
+                .filter(latestFeatures::containsKey)
+                .limit(4)
+                .map(feature -> new EvidenceItem(feature, latestFeatures.get(feature), 0.0, latestFeatures.get(feature)))
+                .toList();
     }
 
     private double scoreExhaust(NormalizedPrediction prediction) {
