@@ -10,7 +10,8 @@ Current backend diagnosis policy:
 - backend only classifies two fault scenarios:
   - `EXHAUST_CATALYST_OVERHEAT`
   - `COOLING_DEGRADATION`
-- GPT guidance is called only after `WATCH`
+- automatic Track B diagnosis is processed asynchronously
+- GPT guidance is used only for manual detailed diagnosis, not for automatic WATCH alerts
 
 ## Shared Dev Defaults
 - simulator default base URL: `http://100.86.18.56:8000`
@@ -64,8 +65,9 @@ Backend interpretation flow:
 1. backend sends Track B `aiFeatures` window to the Python model
 2. if AI indicates normal, backend returns `NORMAL`
 3. if AI indicates anomaly, backend maps AI-returned features to one of two scenarios
-4. if final status is `WATCH`, backend optionally asks GPT for structured guidance
-5. backend pushes `DiagnosisResult + WatchGuidance` to dashboard
+4. automatic Track B requests immediately return and are processed on a backend diagnosis executor
+5. if the request is a manual detailed diagnosis in `P` and final status is `WATCH`, backend asks GPT for structured guidance
+6. backend pushes `DiagnosisResult + WatchGuidance` to dashboard
 
 ### Scenario Mapping
 Common support features:
@@ -102,7 +104,8 @@ Simulator endpoint used for pinned/manual reuse:
 - `GET /simulator/diagnosis-window/latest`
 
 ## GPT Policy
-- GPT is called only when final backend status is `WATCH`
+- GPT is not used for automatic WATCH alerts
+- GPT is called only for manual detailed diagnosis in `P` after final backend status is `WATCH`
 - GPT raw text is never forwarded directly
 - dashboard receives only structured `WatchGuidance`
 

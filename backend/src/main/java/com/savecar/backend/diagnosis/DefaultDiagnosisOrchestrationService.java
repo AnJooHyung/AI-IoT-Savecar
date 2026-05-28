@@ -30,7 +30,9 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
@@ -52,6 +54,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private final SimulatorClient simulatorClient;
     private final DiagnosisHistoryService diagnosisHistoryService;
     private final TaskScheduler taskScheduler;
+    private final Executor autoDiagnosisExecutor;
     private final long manualWindowSeconds;
     private final long manualPinnedWindowMaxAgeSeconds;
 
@@ -65,6 +68,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
             TaskScheduler taskScheduler,
+            @Qualifier("autoDiagnosisExecutor") Executor autoDiagnosisExecutor,
             @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
             @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
@@ -77,26 +81,33 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.simulatorClient = simulatorClient;
         this.diagnosisHistoryService = diagnosisHistoryService;
         this.taskScheduler = taskScheduler;
+        this.autoDiagnosisExecutor = autoDiagnosisExecutor;
         this.manualWindowSeconds = manualWindowSeconds;
         this.manualPinnedWindowMaxAgeSeconds = manualPinnedWindowMaxAgeSeconds;
     }
 
     @Override
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
-        AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
-        LightTelemetryMessage telemetry = toTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
+        autoDiagnosisExecutor.execute(() -> runAutoSnapshotDiagnosis(request));
     }
 
     @Override
     public void handleEcuWindowRequest(EcuWindowRequest request) {
+        autoDiagnosisExecutor.execute(() -> runAutoEcuWindowDiagnosis(request));
+    }
+
+    private void runAutoSnapshotDiagnosis(SimulatorSnapshotRequest request) {
+        AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
+        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        LightTelemetryMessage telemetry = toTelemetry(request);
+        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
+    }
+
+    private void runAutoEcuWindowDiagnosis(EcuWindowRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(request);
         DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
         LightTelemetryMessage telemetry = buildWindowTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
+        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
     }
 
     @Override
@@ -107,10 +118,13 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         Instant requestedAt = Instant.now();
         String jobId = UUID.randomUUID().toString();
         ManualDiagnosisJobContext context = buildManualDiagnosisJobContext(request, latestControl, jobId, requestedAt);
+        Instant scheduledAt = context.mode() == ManualWindowMode.PINNED_LAST_WINDOW
+                ? requestedAt
+                : requestedAt.plusSeconds(manualWindowSeconds);
 
         taskScheduler.schedule(
                 () -> runManualDiagnosisJob(context),
-                requestedAt.plusSeconds(manualWindowSeconds)
+                scheduledAt
         );
         return jobId;
     }
@@ -158,9 +172,18 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(diagnosisWindow);
         DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
+        Optional<WatchGuidance> watchGuidance = shouldRequestManualGuidance(context, diagnosisResult)
+                ? gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest)
+                : Optional.empty();
         LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
+    }
+
+    private boolean shouldRequestManualGuidance(
+            ManualDiagnosisJobContext context,
+            DiagnosisResult diagnosisResult
+    ) {
+        return "P".equals(context.requestedGear()) && diagnosisResult.status() == VehicleStatus.WATCH;
     }
 
     private Optional<EcuWindowRequest> validatePinnedWindow(
