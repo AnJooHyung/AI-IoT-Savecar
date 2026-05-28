@@ -1,5 +1,5 @@
 from simulator.app_types import ControlCommand
-from simulator.dataset_loader import DatasetLoader
+from simulator.dataset_loader import BaseSensorRow, DatasetLoader
 from simulator.service import SimulatorService
 
 
@@ -45,6 +45,59 @@ def build_service() -> SimulatorService:
     )
 
 
+class ZeroSpeedLoader:
+    rows = []
+
+    def next_row(self, throttle: int, gear: str, current_index: int) -> tuple[BaseSensorRow, int]:
+        return BaseSensorRow(
+            engine_rpm=920.0,
+            speed_obd=0.0,
+            engine_load=18.0,
+            coolant_temp=82.0,
+            intake_air_temp=28.0,
+            fuel_flow_rate=1.8,
+            throttle_position=float(throttle),
+            intake_manifold_pressure=110.0,
+            timing_advance=8.0,
+            turbo_boost=1.4,
+            voltage=13.8,
+            feature_values={
+                "EngineCoolantTemperature(°C)": 82.0,
+                "EngineLoad(%)": 18.0,
+                "EngineRPM(RPM)": 920.0,
+                "Speed(OBD)(KM/h)": 0.0,
+                "IntakeAirTemperature(°C)": 28.0,
+                "TimingAdvance(°)": 8.0,
+                "TurboBoost&VacuumGauge(psi)": 1.4,
+                "FuelFlowRate/Hour(l/hr)": 1.8,
+                "Voltage(OBDAdapter)(V)": 13.8,
+            },
+        ), current_index
+
+
+def build_zero_speed_service(fault_scenario_id: str = "NORMAL", throttle: int = 25, brake: int = 0) -> SimulatorService:
+    service = build_service()
+    service.loader = ZeroSpeedLoader()
+    service.snapshot_sender = lambda payload: 202
+    service.light_telemetry_sender = lambda payload: 202
+    service.apply_control(
+        ControlCommand(
+            vehicleId="DIESEL-001",
+            gear="D",
+            faultScenarioId=fault_scenario_id,
+            symptoms=[],
+            triggerMode="AUTO_DETECT",
+            autoDetectEnabled=True,
+            scenarioId="NORMAL" if fault_scenario_id == "NORMAL" else "SMELL_BURNING",
+            scenarioLabel=fault_scenario_id,
+            scenarioActive=fault_scenario_id != "NORMAL",
+            throttle=throttle,
+            brake=brake,
+        )
+    )
+    return service
+
+
 def test_normal_control_still_buffers_samples_in_drive_gear():
     service = build_service()
     service.apply_control(
@@ -68,6 +121,36 @@ def test_normal_control_still_buffers_samples_in_drive_gear():
     status = service.get_buffer_status()
     assert status.sampleCount == 1
     assert status.faultScenarioId == "NORMAL"
+
+
+def test_drive_gear_corrects_zero_baseline_speed_in_window_payload():
+    service = build_zero_speed_service(throttle=25, brake=0)
+
+    for _ in range(10):
+        service.sampling_tick()
+
+    speeds = [sample["rawSignals"]["speedObd"] for sample in service.last_completed_driving_window["samples"]]
+    assert min(speeds) > 0
+    assert max(speeds) <= 30
+
+
+def test_drive_gear_overheat_and_cooling_speeds_do_not_stick_at_zero():
+    for scenario in ["EXHAUST_CATALYST_OVERHEAT", "COOLING_DEGRADATION"]:
+        service = build_zero_speed_service(fault_scenario_id=scenario, throttle=35, brake=20)
+
+        for _ in range(10):
+            service.sampling_tick()
+
+        speeds = [sample["rawSignals"]["speedObd"] for sample in service.last_completed_driving_window["samples"]]
+        assert min(speeds) > 0
+
+
+def test_drive_gear_allows_zero_speed_under_hard_braking():
+    service = build_zero_speed_service(throttle=25, brake=95)
+
+    sample = service.generate_sensor_sample(offset_sec=0)
+
+    assert sample["sensors"]["speedObd"] == 0
 
 
 def test_active_scenario_buffers_sample_with_exhaust_ecu():

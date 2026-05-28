@@ -35,7 +35,7 @@ def _env_url(name: str, fallback_path: str) -> str:
 # simulator는 현재 10초 averaged Track B payload producer 역할을 한다.
 # dashboard 직접 계약은 backend가 책임지므로, 여기서는 backend 자동 진단 endpoint로만 전송한다.
 BACKEND_BASE_URL = _trim_trailing_slash(
-    os.getenv("BACKEND_BASE_URL", "http://100.86.18.56:8080")
+    os.getenv("BACKEND_BASE_URL", "http://127.0.0.1:8080")
 )
 BACKEND_SENSOR_DATA_URL = _env_url(
     "BACKEND_SENSOR_DATA_URL", "/api/diagnosis/track-b/auto"
