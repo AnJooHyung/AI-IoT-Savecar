@@ -72,14 +72,6 @@ function EngineIcon() {
   )
 }
 
-function FilterIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M8 4v2M8 18v2M4 8h2M18 8h2M8 10v4M10 8h4M14 6v12M6 14h4M6 8h4M10 16h8M16 6h2M16 10h2M16 14h2M16 18h2" />
-    </svg>
-  )
-}
-
 function HeatIcon() {
   return (
     <svg viewBox="0 0 24 24" className="card-icon__svg">
@@ -188,7 +180,6 @@ function FaultScenarioCard({
 }) {
   const iconMap: Record<FaultScenarioDefinition['id'], ReactNode> = {
     NORMAL: <EngineIcon />,
-    DPF_BLOCKAGE: <FilterIcon />,
     EXHAUST_CATALYST_OVERHEAT: <HeatIcon />,
     COOLING_DEGRADATION: <HeatIcon />,
   }
