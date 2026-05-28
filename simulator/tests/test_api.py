@@ -14,6 +14,11 @@ def test_health_endpoint():
     assert response.json() == {"status": "ok"}
 
 
+def test_default_backend_target_points_to_local_backend():
+    assert service.backend_sensor_data_url == "http://127.0.0.1:8080/api/diagnosis/track-b/auto"
+    assert service.backend_light_telemetry_url == "http://127.0.0.1:8080/api/telemetry/light"
+
+
 def test_default_control_latest_state():
     response = client.get("/control/latest")
 

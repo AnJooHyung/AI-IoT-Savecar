@@ -38,5 +38,5 @@ uvicorn simulator.app:app --host 0.0.0.0 --port 8000 --reload
 Optional backend target:
 
 ```bash
-BACKEND_SENSOR_DATA_URL=http://100.86.18.56:8080/api/diagnosis/track-b/auto BACKEND_LIGHT_TELEMETRY_URL=http://100.86.18.56:8080/api/telemetry/light uvicorn simulator.app:app --host 0.0.0.0 --port 8000 --reload
+BACKEND_BASE_URL=http://100.86.18.56:8080 uvicorn simulator.app:app --host 0.0.0.0 --port 8000 --reload
 ```
