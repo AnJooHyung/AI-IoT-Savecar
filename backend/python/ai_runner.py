@@ -11,6 +11,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run Savecar local AI anomaly model.")
     parser.add_argument("--ai-package-dir", required=True)
     parser.add_argument("--model-path", required=True)
+    parser.add_argument("--server", action="store_true")
     return parser.parse_args()
 
 
@@ -56,10 +57,32 @@ def main() -> int:
 
     from AI import get_predictor
 
+    predictor = get_predictor(model_path=Path(args.model_path).resolve())
+    if args.server:
+        json.dump({"status": "ready"}, sys.stdout, ensure_ascii=False)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                payload = json.loads(line)
+                window = payload["window"] if isinstance(payload, dict) and "window" in payload else payload
+                if isinstance(window, list):
+                    window = _normalize_window_columns(window, predictor.feature_cols)
+                result = predictor.predict_window(window)
+                json.dump(result.to_dict(), sys.stdout, ensure_ascii=False)
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+            except Exception as exc:  # pragma: no cover - defensive protocol guard
+                json.dump({"error": str(exc)}, sys.stdout, ensure_ascii=False)
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+        return 0
+
     payload = json.load(sys.stdin)
     window = payload["window"] if isinstance(payload, dict) and "window" in payload else payload
-
-    predictor = get_predictor(model_path=Path(args.model_path).resolve())
     if isinstance(window, list):
         window = _normalize_window_columns(window, predictor.feature_cols)
     result = predictor.predict_window(window)

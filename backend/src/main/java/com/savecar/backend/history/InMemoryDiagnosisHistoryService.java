@@ -18,7 +18,7 @@ public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService 
 
     private final ConcurrentHashMap<String, DashboardDiagnosisMessage> records = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, VehicleStatus> lastAutoObservedStatusByVehicle = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Instant> lastAutoWatchSavedAtByVehicle = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Instant> lastAutoWatchSavedAtByScenario = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DashboardDiagnosisMessage> lastSavedDiagnosisByVehicle = new ConcurrentHashMap<>();
     private final Duration autoWatchCooldown;
     private final Duration duplicateWindow = Duration.ofSeconds(30);
@@ -39,7 +39,10 @@ public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService 
         lastSavedDiagnosisByVehicle.put(vehicleId, diagnosisMessage);
         if (diagnosisMessage.triggerType() == DiagnosisTriggerType.AUTO
                 && diagnosisMessage.status() == VehicleStatus.WATCH) {
-            lastAutoWatchSavedAtByVehicle.put(vehicleId, diagnosisMessage.detectedAt());
+            lastAutoWatchSavedAtByScenario.put(
+                    cooldownKey(vehicleId, diagnosisMessage.title()),
+                    diagnosisMessage.detectedAt()
+            );
         }
         return diagnosisMessage;
     }
@@ -101,14 +104,22 @@ public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService 
         if (previousStatus == null) {
             return currentStatus == VehicleStatus.WATCH;
         }
-        if (previousStatus != currentStatus) {
-            return true;
-        }
-        if (currentStatus == VehicleStatus.NORMAL) {
+
+        if (previousStatus == VehicleStatus.NORMAL && currentStatus == VehicleStatus.NORMAL) {
             return false;
         }
 
-        Instant lastWatchSavedAt = lastAutoWatchSavedAtByVehicle.get(vehicleId);
+        if (previousStatus == VehicleStatus.WATCH && currentStatus == VehicleStatus.NORMAL) {
+            return true;
+        }
+
+        if (currentStatus != VehicleStatus.WATCH) {
+            return false;
+        }
+
+        Instant lastWatchSavedAt = lastAutoWatchSavedAtByScenario.get(
+                cooldownKey(vehicleId, diagnosisMessage.title())
+        );
         if (lastWatchSavedAt == null) {
             return true;
         }
@@ -154,5 +165,9 @@ public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService 
             return "NORMAL";
         }
         return upper.replaceAll("[\\s_\\-]+", "");
+    }
+
+    private String cooldownKey(String vehicleId, String title) {
+        return vehicleId + "|" + canonicalTitle(title);
     }
 }

@@ -1,6 +1,7 @@
 package com.savecar.backend.diagnosis.client;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
@@ -8,12 +9,16 @@ import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -21,6 +26,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -48,31 +57,22 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
     private static final String FEATURE_FUEL_HOUR = "fuelflowratehourlhr";
     private static final String FEATURE_VOLTAGE = "voltageobdadapterv";
 
-    private static final Set<String> COMMON_FEATURES = Set.of(
-            FEATURE_COOLANT,
-            FEATURE_ENGINE_LOAD,
-            FEATURE_ENGINE_RPM,
-            FEATURE_SPEED,
-            FEATURE_INTAKE_AIR
-    );
-
-    private static final Set<String> EXHAUST_DISCRIMINATORS = Set.of(
-            FEATURE_TIMING_ADVANCE,
-            FEATURE_TURBO,
-            FEATURE_FUEL_HOUR
-    );
-
-    private static final Set<String> COOLING_DISCRIMINATORS = Set.of(
-            FEATURE_VOLTAGE
-    );
-
     private final ObjectMapper objectMapper;
     private final String pythonExecutable;
     private final String pythonRunnerPath;
     private final String aiPackageDir;
     private final String modelPath;
-    private final Duration timeout;
+    private final Duration responseTimeout;
+    private final Duration startupTimeout;
     private final double localAnomalyRatioThreshold;
+    private final Object workerMonitor = new Object();
+    private final ExecutorService workerReadExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "savecar-ai-worker-read");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private WorkerSession workerSession;
 
     public PythonProcessDiagnosisClient(
             ObjectMapper objectMapper,
@@ -80,7 +80,8 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
             @Value("${savecar.diagnosis.python-runner-path:python/ai_runner.py}") String pythonRunnerPath,
             @Value("${savecar.diagnosis.ai-package-dir:C:/Capstone/AI}") String aiPackageDir,
             @Value("${savecar.diagnosis.model-path:C:/Capstone/AI/autoencoder_model.pth}") String modelPath,
-            @Value("${savecar.diagnosis.process-timeout-seconds:20}") long timeoutSeconds,
+            @Value("${savecar.diagnosis.process-timeout-seconds:20}") long responseTimeoutSeconds,
+            @Value("${savecar.diagnosis.worker-startup-timeout-seconds:120}") long startupTimeoutSeconds,
             @Value("${savecar.diagnosis.local-anomaly-ratio-threshold:0.075}") double localAnomalyRatioThreshold
     ) {
         this.objectMapper = objectMapper;
@@ -88,8 +89,31 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
         this.pythonRunnerPath = pythonRunnerPath;
         this.aiPackageDir = aiPackageDir;
         this.modelPath = modelPath;
-        this.timeout = Duration.ofSeconds(timeoutSeconds);
+        this.responseTimeout = Duration.ofSeconds(responseTimeoutSeconds);
+        this.startupTimeout = Duration.ofSeconds(startupTimeoutSeconds);
         this.localAnomalyRatioThreshold = localAnomalyRatioThreshold;
+    }
+
+    @PostConstruct
+    void warmUpWorker() {
+        try {
+            synchronized (workerMonitor) {
+                ensureWorkerSessionLocked();
+            }
+        } catch (RuntimeException exception) {
+            synchronized (workerMonitor) {
+                destroyWorkerLocked();
+            }
+            log.warn("Local AI worker warm-up failed during startup. The worker will be retried lazily on first diagnosis request.", exception);
+        }
+    }
+
+    @PreDestroy
+    void shutdownWorker() {
+        synchronized (workerMonitor) {
+            destroyWorkerLocked();
+        }
+        workerReadExecutor.shutdownNow();
     }
 
     @Override
@@ -150,49 +174,128 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
     }
 
     private PythonPrediction invokePredictor(List<Map<String, Double>> window) {
+        synchronized (workerMonitor) {
+            return invokePredictorLocked(window, true);
+        }
+    }
+
+    private PythonPrediction invokePredictorLocked(List<Map<String, Double>> window, boolean allowRetry) {
+        WorkerSession session = ensureWorkerSessionLocked();
+        try {
+            session.stdin().write(objectMapper.writeValueAsString(Map.of("window", window)));
+            session.stdin().newLine();
+            session.stdin().flush();
+
+            String responseLine = readWorkerLine(session);
+            JsonNode response = objectMapper.readTree(responseLine);
+            if (response.hasNonNull("error")) {
+                throw new IllegalStateException("Local AI model process failed: " + response.get("error").asText());
+            }
+            return objectMapper.treeToValue(response, PythonPrediction.class);
+        } catch (IOException e) {
+            destroyWorkerLocked();
+            if (allowRetry) {
+                return invokePredictorLocked(window, false);
+            }
+            throw new IllegalStateException("Local AI model process failed.", e);
+        }
+    }
+
+    private WorkerSession ensureWorkerSessionLocked() {
+        if (workerSession != null && workerSession.process().isAlive()) {
+            return workerSession;
+        }
+        workerSession = startWorker();
+        return workerSession;
+    }
+
+    private WorkerSession startWorker() {
         ProcessBuilder builder = new ProcessBuilder(
                 pythonExecutable,
+                "-u",
                 resolveRunnerPath(),
+                "--server",
                 "--ai-package-dir",
                 aiPackageDir,
                 "--model-path",
                 modelPath
         );
-        builder.redirectErrorStream(false);
+        builder.redirectErrorStream(true);
 
         try {
             Process process = builder.start();
-            try (var stdin = process.getOutputStream()) {
-                objectMapper.writeValue(stdin, Map.of("window", window));
-            }
+            WorkerSession session = new WorkerSession(
+                    process,
+                    new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)),
+                    new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+            );
 
-            boolean finished = process.waitFor(timeout.toSeconds(), java.util.concurrent.TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException("Local AI model process timed out.");
+            String readyLine = readWorkerLine(session, startupTimeout);
+            JsonNode ready = objectMapper.readTree(readyLine);
+            if (!"ready".equals(ready.path("status").asText())) {
+                destroyWorker(session);
+                throw new IllegalStateException("Local AI model worker failed to initialize: " + readyLine);
             }
-
-            String stdout = readAll(process.getInputStream());
-            String stderr = readAll(process.getErrorStream());
-            if (process.exitValue() != 0) {
-                throw new IllegalStateException("Local AI model process failed: " + stderr);
-            }
-            return objectMapper.readValue(stdout, PythonPrediction.class);
+            return session;
         } catch (IOException e) {
             throw new IllegalStateException("Failed to start local AI model process.", e);
+        }
+    }
+
+    private String readWorkerLine(WorkerSession session) throws IOException {
+        return readWorkerLine(session, responseTimeout);
+    }
+
+    private String readWorkerLine(WorkerSession session, Duration timeout) throws IOException {
+        Future<String> future = workerReadExecutor.submit(session.stdout()::readLine);
+        try {
+            String line = future.get(timeout.toSeconds(), TimeUnit.SECONDS);
+            if (line == null || line.isBlank()) {
+                throw new IOException("Local AI model worker exited before returning a response.");
+            }
+            return line;
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            throw new IOException("Local AI model worker timed out.", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while waiting for local AI model process.", e);
+            throw new IOException("Interrupted while waiting for local AI model worker response.", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IOException("Failed while reading local AI model worker response.", e.getCause());
+        }
+    }
+
+    private void destroyWorkerLocked() {
+        if (workerSession == null) {
+            return;
+        }
+        destroyWorker(workerSession);
+        workerSession = null;
+    }
+
+    private void destroyWorker(WorkerSession session) {
+        try {
+            session.stdin().close();
+        } catch (IOException ignored) {
+        }
+        try {
+            session.stdout().close();
+        } catch (IOException ignored) {
+        }
+        session.process().destroy();
+        try {
+            if (!session.process().waitFor(1, TimeUnit.SECONDS)) {
+                session.process().destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            session.process().destroyForcibly();
         }
     }
 
     private String resolveRunnerPath() {
         java.nio.file.Path path = java.nio.file.Path.of(pythonRunnerPath);
         return path.isAbsolute() ? path.toString() : path.toAbsolutePath().toString();
-    }
-
-    private String readAll(InputStream stream) throws IOException {
-        return new String(stream.readAllBytes(), StandardCharsets.UTF_8).trim();
     }
 
     private DiagnosisResult normalResult(AiDiagnosisRequest request, List<EvidenceItem> evidence) {
@@ -430,9 +533,9 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
 
     private String localizeScenario(String code) {
         return switch (code) {
-            case SCENARIO_EXHAUST -> "배기/촉매 과열";
-            case SCENARIO_COOLING -> "냉각 성능 저하";
-            default -> "정상 주행 상태";
+            case SCENARIO_EXHAUST -> "\uBC30\uAE30/\uCD09\uB9E4 \uACFC\uC5F4";
+            case SCENARIO_COOLING -> "\uB0C9\uAC01 \uC131\uB2A5 \uC800\uD558";
+            default -> "\uC815\uC0C1 \uC8FC\uD589 \uC0C1\uD0DC";
         };
     }
 
@@ -441,6 +544,13 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
     }
 
     private record ScenarioScore(String scenario, double score) {
+    }
+
+    private record WorkerSession(
+            Process process,
+            BufferedWriter stdin,
+            BufferedReader stdout
+    ) {
     }
 
     private record PythonPrediction(
