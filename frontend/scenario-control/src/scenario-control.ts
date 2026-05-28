@@ -4,6 +4,8 @@ export type FaultScenarioId =
   | 'EXHAUST_CATALYST_OVERHEAT'
   | 'COOLING_DEGRADATION'
 
+export type DemoFaultScenarioId = Exclude<FaultScenarioId, 'DPF_BLOCKAGE'>
+
 export type SymptomId =
   | 'EXHAUST_SMELL'
   | 'BURNING_SMELL'
@@ -16,7 +18,7 @@ export type TriggerMode = 'AUTO_DETECT' | 'MANUAL_REQUEST'
 export type Gear = 'P' | 'R' | 'N' | 'D'
 
 export type FaultScenarioDefinition = {
-  id: FaultScenarioId
+  id: DemoFaultScenarioId
   label: string
   description: string
   chip: string
@@ -72,13 +74,6 @@ export const faultScenarioDefinitions: FaultScenarioDefinition[] = [
     accent: 'green',
   },
   {
-    id: 'DPF_BLOCKAGE',
-    label: 'DPF 막힘',
-    description: '차압 증가',
-    chip: 'DPF_BLOCKAGE',
-    accent: 'blue',
-  },
-  {
     id: 'EXHAUST_CATALYST_OVERHEAT',
     label: '배기/촉매 과열',
     description: '배기 온도 증가',
@@ -128,8 +123,8 @@ const legacyScenarioIdByFaultId: Record<ControlFormState['faultScenarioId'], Con
 
 export const defaultControlState: ControlFormState = {
   gear: 'D',
-  faultScenarioId: 'DPF_BLOCKAGE',
-  symptomId: 'EXHAUST_SMELL',
+  faultScenarioId: 'EXHAUST_CATALYST_OVERHEAT',
+  symptomId: 'BURNING_SMELL',
   triggerMode: 'MANUAL_REQUEST',
   throttle: 45,
   brake: 0,

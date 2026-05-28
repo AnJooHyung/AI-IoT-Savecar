@@ -26,7 +26,8 @@ type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
 const SIMULATOR_BASE_URL = (
-  import.meta.env.VITE_SIMULATOR_BASE_URL || 'http://100.86.18.56:8000'
+  import.meta.env.VITE_SIMULATOR_BASE_URL ||
+  `http://${window.location.hostname || '127.0.0.1'}:8000`
 ).replace(/\/$/, '')
 const REQUEST_TIMEOUT_MS = 5000
 
@@ -67,14 +68,6 @@ function EngineIcon() {
       <path d="M8 7V5h3" />
       <circle cx="6.5" cy="17" r="1.5" />
       <circle cx="14" cy="17" r="1.5" />
-    </svg>
-  )
-}
-
-function FilterIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M8 4v2M8 18v2M4 8h2M18 8h2M8 10v4M10 8h4M14 6v12M6 14h4M6 8h4M10 16h8M16 6h2M16 10h2M16 14h2M16 18h2" />
     </svg>
   )
 }
@@ -187,7 +180,6 @@ function FaultScenarioCard({
 }) {
   const iconMap: Record<FaultScenarioDefinition['id'], ReactNode> = {
     NORMAL: <EngineIcon />,
-    DPF_BLOCKAGE: <FilterIcon />,
     EXHAUST_CATALYST_OVERHEAT: <HeatIcon />,
     COOLING_DEGRADATION: <HeatIcon />,
   }

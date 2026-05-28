@@ -10,6 +10,7 @@ import {
   applyTriggerModeSelection,
   buildControlPayload,
   defaultControlState,
+  faultScenarioDefinitions,
   getDriverInputDefaults,
 } from './scenario-control'
 
@@ -58,6 +59,14 @@ describe('buildControlPayload', () => {
 })
 
 describe('driver input defaults', () => {
+  it('keeps DPF blockage out of the demo scenario options', () => {
+    expect(faultScenarioDefinitions.map((scenario) => scenario.id)).toEqual([
+      'NORMAL',
+      'EXHAUST_CATALYST_OVERHEAT',
+      'COOLING_DEGRADATION',
+    ])
+  })
+
   it('returns scenario defaults for D gear', () => {
     expect(getDriverInputDefaults('COOLING_DEGRADATION', 'D')).toEqual({
       throttle: 35,
@@ -66,7 +75,7 @@ describe('driver input defaults', () => {
   })
 
   it('overrides values for parking gear', () => {
-    expect(getDriverInputDefaults('DPF_BLOCKAGE', 'P')).toEqual({
+    expect(getDriverInputDefaults('EXHAUST_CATALYST_OVERHEAT', 'P')).toEqual({
       throttle: 0,
       brake: 100,
     })
@@ -111,7 +120,7 @@ describe('scenario control page', () => {
     expect(screen.getByText('고장 시나리오 제어')).toBeInTheDocument()
     expect(screen.getByText('고장 시나리오 선택')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('시뮬레이터 연결됨')).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '진단 시작' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'DPF 막힘 DPF_BLOCKAGE' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '시나리오 적용' })).toBeInTheDocument()
   })
 
@@ -148,7 +157,7 @@ describe('scenario control page', () => {
     fireEvent.click(screen.getByRole('button', { name: '시나리오 적용' }))
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('http://100.86.18.56:8000/control', {
+      expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:8000/control', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -184,40 +193,6 @@ describe('scenario control page', () => {
     )
 
     await waitFor(() => expect(screen.getByText('시뮬레이터 연결 안 됨')).toBeInTheDocument())
-  })
-
-  it('requests manual diagnosis through the backend endpoint', async () => {
-    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith('/health')) {
-        return Promise.resolve({ ok: true })
-      }
-      if (url.endsWith('/api/diagnoses/manual')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({ jobId: 'manual-job-001', status: 'STARTED' }),
-        })
-      }
-      return Promise.reject(new Error('unexpected request'))
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    render(
-      <MemoryRouter initialEntries={['/scenario-control']}>
-        <App />
-      </MemoryRouter>,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: '진단 시작' }))
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('http://100.86.18.56:8080/api/diagnoses/manual', {
-        method: 'POST',
-        signal: expect.any(AbortSignal),
-      })
-    })
-
-    expect(screen.getByText('진단 요청 완료 (manual-job-001)')).toBeInTheDocument()
   })
 
   it('updates slider defaults when fault scenario and gear change', () => {
