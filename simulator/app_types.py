@@ -110,3 +110,57 @@ class BufferStatusResponse(BaseModel):
     lastSnapshotSentAt: str | None
     lastSendStatus: int | None
     lastSendError: str | None
+
+
+class RawSignalsPayload(BaseModel):
+    engineRpm: float
+    speedObd: float
+    engineLoad: float
+    engineCoolantTemperature: float
+    intakeAirTemperature: float
+    fuelFlowRatePerHour: float
+    throttlePosition: float
+    intakeManifoldPressure: float
+
+
+class DerivedSignalsPayload(BaseModel):
+    egrCommanded: float
+    egrError: float
+    exhaustPressureBank1: float
+    dpfBank1DeltaPressure: float
+    dpfBank1InletTemperature: float
+    massAirFlowRate: float
+    acceleratorPedalPositionD: float
+
+
+class ControlSnapshotPayload(BaseModel):
+    gear: Gear
+    throttle: float
+    brake: float
+
+
+class EcuWindowSamplePayload(BaseModel):
+    timestamp: str
+    rawSignals: RawSignalsPayload
+    derivedSignals: DerivedSignalsPayload
+    aiFeatures: dict[str, float | None] = Field(default_factory=dict)
+    control: ControlSnapshotPayload
+
+
+class EcuWindowPayload(BaseModel):
+    vehicleId: str
+    windowId: str
+    windowStart: str
+    windowEnd: str
+    sampleIntervalSec: int
+    scenarioTag: str
+    faultScenarioId: FaultScenarioId
+    symptoms: list[str] = Field(default_factory=list)
+    samples: list[EcuWindowSamplePayload]
+
+
+class DiagnosisWindowResponse(BaseModel):
+    available: bool
+    window: EcuWindowPayload | None
+    capturedAt: str | None
+    gearAtCapture: Literal["R", "N", "D"] | None

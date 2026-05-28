@@ -1,12 +1,13 @@
 import { AlertTriangle } from "lucide-react";
 import type { DiagnosisRecordDetail } from "../../types/diagnosis";
-import type { LightTelemetry } from "../../types/telemetry";
+import type { LightTelemetry, VehicleStatus } from "../../types/telemetry";
 import { ActionButton } from "../common/ActionButton";
 import { DrivingCluster } from "../cluster/DrivingCluster";
 import { GlassPanel } from "../layout/GlassPanel";
 
 type WatchAlertScreenProps = {
   telemetry: LightTelemetry;
+  status: VehicleStatus;
   diagnosis: DiagnosisRecordDetail;
   onDismiss: () => void;
   onProceed: () => void;
@@ -14,6 +15,7 @@ type WatchAlertScreenProps = {
 
 export const WatchAlertScreen = ({
   telemetry,
+  status,
   diagnosis,
   onDismiss,
   onProceed,
@@ -22,7 +24,7 @@ export const WatchAlertScreen = ({
 
   return (
     <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-      <DrivingCluster telemetry={telemetry} status="WATCH" />
+      <DrivingCluster telemetry={telemetry} status={status} />
       <GlassPanel className="flex h-full flex-col justify-between border-amber-100/15 bg-amber-100/[0.07]">
         <div className="space-y-5">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100/10 text-amber-100">
@@ -32,9 +34,7 @@ export const WatchAlertScreen = ({
             <p className="text-xs uppercase tracking-[0.32em] text-amber-100/70">
               Watch Detection
             </p>
-            <h2 className="mt-3 font-display text-3xl text-amber-50">
-              WATCH 이상 감지
-            </h2>
+            <h2 className="mt-3 font-display text-3xl text-amber-50">WATCH 이상 감지</h2>
           </div>
           <div className="space-y-3 rounded-[24px] border border-amber-100/10 bg-black/10 p-5">
             <p className="text-2xl text-amber-100">

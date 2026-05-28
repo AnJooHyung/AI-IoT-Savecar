@@ -18,26 +18,34 @@ export const SelfCheckScreen = ({
   currentQuestionIndex,
   onAnswer,
 }: SelfCheckScreenProps) => {
-  const question = diagnosis.checklist[currentQuestionIndex];
-  const [activeInsight, setActiveInsight] = useState<"evidence" | "causes">("evidence");
+  const question =
+    diagnosis.checklist[currentQuestionIndex] ??
+    diagnosis.checklist[0] ?? {
+      id: "fallback-check",
+      question:
+        "상세 점검 질문을 불러오는 중입니다. 잠시 후 다시 확인해 주세요.",
+    };
+  const [activeInsight, setActiveInsight] = useState<"evidence" | "causes">(
+    "evidence",
+  );
   const showingEvidence = activeInsight === "evidence";
 
   return (
-    <div className="flex h-full flex-col gap-5">
+    <div className="flex h-full min-h-0 flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
           WATCH | {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
         </p>
       </div>
-      <div className="grid flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">
-        <GlassPanel className="flex h-full flex-col gap-5 overflow-hidden">
-          <div className="flex items-start justify-between gap-4">
+      <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">
+        <GlassPanel className="flex h-full min-h-0 flex-col gap-5 overflow-hidden">
+          <div className="shrink-0 flex items-start justify-between gap-4">
             <div>
               <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
-                {showingEvidence ? "감지 근거" : "원인 후보 랭킹"}
+                {showingEvidence ? "감지 근거" : "원인 후보 분석"}
               </p>
               <h3 className="mt-2 font-display text-2xl text-zinc-50">
-                {showingEvidence ? "센서 이상 징후" : "AI 원인 압축 분석"}
+                {showingEvidence ? "센서 이상 징후" : "AI 원인 후보 분석"}
               </h3>
             </div>
             <button
@@ -50,7 +58,7 @@ export const SelfCheckScreen = ({
             </button>
           </div>
 
-          <div className="flex-1">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeInsight}
@@ -61,7 +69,10 @@ export const SelfCheckScreen = ({
                 className="h-full"
               >
                 {showingEvidence ? (
-                  <EvidenceList evidence={diagnosis.evidence} />
+                  <EvidenceList
+                    evidence={diagnosis.evidence}
+                    fallbackMessage="감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터가 도착한 뒤 다시 확인해 주세요."
+                  />
                 ) : (
                   <CauseRanking causes={diagnosis.causes} />
                 )}

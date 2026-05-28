@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Pattern;
 public record SimulatorLatestControl(
         @NotBlank String vehicleId,
         @NotBlank @Pattern(regexp = "P|R|N|D") String gear,
+        @NotBlank String faultScenarioId,
         @NotBlank String scenarioId,
         @NotBlank String scenarioLabel,
         boolean scenarioActive,

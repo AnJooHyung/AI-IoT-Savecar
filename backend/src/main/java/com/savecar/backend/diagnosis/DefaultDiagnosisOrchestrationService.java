@@ -2,17 +2,16 @@ package com.savecar.backend.diagnosis;
 
 import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
-import com.savecar.backend.diagnosis.client.DiagnosisClient;
-import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
-import com.savecar.backend.diagnosis.dto.CauseCandidate;
-import com.savecar.backend.diagnosis.dto.DiagnosisResult;
-import com.savecar.backend.diagnosis.dto.EvidenceItem;
 import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
-import com.savecar.backend.simulator.dto.LegacyTrackBRequest;
+import com.savecar.backend.simulator.dto.EcuWindowRequest;
+import com.savecar.backend.simulator.dto.EcuWindowSample;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
+import com.savecar.backend.simulator.dto.SimulatorDiagnosisWindow;
+import com.savecar.backend.simulator.dto.SimulatorDrivingState;
+import com.savecar.backend.simulator.dto.SimulatorLatestControl;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotRequest;
 import com.savecar.backend.simulator.dto.SimulatorSnapshotSample;
 import com.savecar.backend.telemetry.dto.LightTelemetryMessage;
@@ -21,10 +20,14 @@ import com.savecar.backend.websocket.DashboardDiagnosisMapper;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import com.savecar.backend.websocket.DashboardPushService;
 import com.savecar.backend.websocket.DiagnosisMessageContext;
+import com.savecar.backend.diagnosis.client.DiagnosisClient;
+import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
+import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
+import com.savecar.backend.diagnosis.dto.AiDrivingState;
+import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,14 +35,13 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Track B automatic diagnosis, legacy simulator payload, and manual diagnosis requests
- * are all orchestrated here and converted into the dashboard websocket contract.
- *
- * <p>Manual diagnosis is intentionally delayed for a fixed collection window so that the
- * frontend can stay in "collecting" state instead of immediately completing.</p>
+ * Coordinates simulator Track B ingestion, AI diagnosis invocation, WATCH-only GPT enrichment,
+ * and dashboard publishing. Track B diagnosis always flows through the active {@link DiagnosisClient}.
  */
 @Service
 public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrationService {
+
+    private static final String MANUAL_DIAGNOSIS_REJECTED_MESSAGE = "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다.";
 
     private final DiagnosisClient diagnosisClient;
     private final GptEnrichmentService gptEnrichmentService;
@@ -51,6 +53,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private final DiagnosisHistoryService diagnosisHistoryService;
     private final TaskScheduler taskScheduler;
     private final long manualWindowSeconds;
+    private final long manualPinnedWindowMaxAgeSeconds;
 
     public DefaultDiagnosisOrchestrationService(
             DiagnosisClient diagnosisClient,
@@ -62,7 +65,8 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
             TaskScheduler taskScheduler,
-            @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds
+            @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
+            @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
         this.diagnosisClient = diagnosisClient;
         this.gptEnrichmentService = gptEnrichmentService;
@@ -74,123 +78,156 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         this.diagnosisHistoryService = diagnosisHistoryService;
         this.taskScheduler = taskScheduler;
         this.manualWindowSeconds = manualWindowSeconds;
+        this.manualPinnedWindowMaxAgeSeconds = manualPinnedWindowMaxAgeSeconds;
     }
 
-    /**
-     * Primary automatic diagnosis path for the simulator snapshot payload.
-     */
     @Override
     public void handleSimulatorSnapshot(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
         DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
         Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
         LightTelemetryMessage telemetry = toTelemetry(request);
-
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    /**
-     * Current local simulator still sends the averaged legacy Track B payload every 10 seconds.
-     * The backend keeps accepting that payload as the automatic diagnosis contract.
-     */
     @Override
-    public void handleLegacyTrackBRequest(LegacyTrackBRequest request) {
-        DiagnosisResult diagnosisResult = buildLegacyFallbackDiagnosis(request);
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
-                diagnosisResult,
-                toLegacyAiDiagnosisRequest(request)
-        );
-        String gear = simulatorClient.getDrivingState()
-                .map(com.savecar.backend.simulator.dto.SimulatorDrivingState::gear)
-                .orElse("D");
-        LightTelemetryMessage telemetry = new LightTelemetryMessage(
-                request.vehicleId(),
-                request.nodeSignals().speedObd().intValue(),
-                request.nodeSignals().speedObd().intValue(),
-                request.nodeSignals().engineRpm().intValue(),
-                gear,
-                request.windowEnd().toInstant()
-        );
-
+    public void handleEcuWindowRequest(EcuWindowRequest request) {
+        AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(request);
+        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
+        LightTelemetryMessage telemetry = buildWindowTelemetry(request);
         publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.AUTO, null);
     }
 
-    /**
-     * Manual diagnosis starts immediately from the API point of view, but the actual diagnosis
-     * result is published after the configured manual collection window.
-     *
-     * <p>This preserves the dashboard's delayed/collecting UX and lets the frontend suppress
-     * automatic results while the user-initiated diagnosis is in progress.</p>
-     */
     @Override
     public String handleManualDiagnosisRequest(ManualDiagnosisRequest request) {
+        SimulatorLatestControl latestControl = simulatorClient.getLatestControl()
+                .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
+
+        Instant requestedAt = Instant.now();
         String jobId = UUID.randomUUID().toString();
+        ManualDiagnosisJobContext context = buildManualDiagnosisJobContext(request, latestControl, jobId, requestedAt);
+
         taskScheduler.schedule(
-                () -> runManualDiagnosisJob(request, jobId),
-                Instant.now().plusSeconds(manualWindowSeconds)
+                () -> runManualDiagnosisJob(context),
+                requestedAt.plusSeconds(manualWindowSeconds)
         );
         return jobId;
     }
 
-    /**
-     * Executes the actual manual diagnosis after the collection window elapses.
-     *
-     * <p>For now the backend does not pull a dedicated raw 10-second buffer from the simulator.
-     * Instead it evaluates the latest simulator control/driving state after the delay and
-     * publishes that result as the manual diagnosis output.</p>
-     */
-    private void runManualDiagnosisJob(ManualDiagnosisRequest request, String jobId) {
-        var latestControl = simulatorClient.getLatestControl()
-                .orElseThrow(() -> new IllegalStateException("Simulator latest control is unavailable."));
-        var drivingState = simulatorClient.getDrivingState()
-                .orElseThrow(() -> new IllegalStateException("Simulator driving state is unavailable."));
-        boolean watch = latestControl.scenarioActive() && !"NORMAL".equalsIgnoreCase(latestControl.scenarioId());
+    private ManualDiagnosisJobContext buildManualDiagnosisJobContext(
+            ManualDiagnosisRequest request,
+            SimulatorLatestControl latestControl,
+            String jobId,
+            Instant requestedAt
+    ) {
+        if ("P".equals(latestControl.gear())) {
+            EcuWindowRequest pinnedWindow = simulatorClient.getLatestDiagnosisWindow()
+                    .flatMap(window -> validatePinnedWindow(window, request.vehicleId(), requestedAt))
+                    .orElseThrow(() -> new ManualDiagnosisStartRejectedException(MANUAL_DIAGNOSIS_REJECTED_MESSAGE));
 
-        DiagnosisResult diagnosisResult = new DiagnosisResult(
+            return new ManualDiagnosisJobContext(
+                    jobId,
+                    request.vehicleId(),
+                    requestedAt,
+                    latestControl.gear(),
+                    ManualWindowMode.PINNED_LAST_WINDOW,
+                    pinnedWindow
+            );
+        }
+
+        return new ManualDiagnosisJobContext(
+                jobId,
                 request.vehicleId(),
-                Instant.now(),
-                watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
-                watch ? 0.74 : 0.04,
-                watch ? 0.24 : 0.0,
-                watch ? List.of(new CauseCandidate(
-                        latestControl.scenarioId().toLowerCase(Locale.ROOT).replace('_', '-'),
-                        latestControl.scenarioLabel(),
-                        0.78
-                )) : List.of(),
-                watch ? 0.78 : 0.97,
-                List.of()
+                requestedAt,
+                latestControl.gear(),
+                ManualWindowMode.LIVE_WINDOW,
+                null
         );
-
-        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(
-                diagnosisResult,
-                new AiDiagnosisRequest(
-                        request.vehicleId(),
-                        OffsetDateTime.now(),
-                        "SIMULATOR_MANUAL_REQUEST",
-                        latestControl.scenarioId(),
-                        latestControl.scenarioActive(),
-                        (int) manualWindowSeconds,
-                        1,
-                        List.of()
-                )
-        );
-
-        LightTelemetryMessage telemetry = new LightTelemetryMessage(
-                request.vehicleId(),
-                drivingState.speed(),
-                drivingState.speed(),
-                drivingState.rpm(),
-                drivingState.gear(),
-                Instant.now()
-        );
-
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, jobId);
     }
 
-    /**
-     * Expands the internal diagnosis result into dashboard payload, stores history, and pushes it
-     * through websocket topics used by the current frontend.
-     */
+    private void runManualDiagnosisJob(ManualDiagnosisJobContext context) {
+        EcuWindowRequest diagnosisWindow = switch (context.mode()) {
+            case PINNED_LAST_WINDOW -> context.pinnedWindow();
+            case LIVE_WINDOW -> resolveLiveDiagnosisWindow(context).orElse(null);
+        };
+
+        if (diagnosisWindow == null) {
+            return;
+        }
+
+        AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(diagnosisWindow);
+        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        Optional<WatchGuidance> watchGuidance = gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest);
+        LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
+        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
+    }
+
+    private Optional<EcuWindowRequest> validatePinnedWindow(
+            SimulatorDiagnosisWindow latestDiagnosisWindow,
+            String vehicleId,
+            Instant requestedAt
+    ) {
+        if (!latestDiagnosisWindow.available() || latestDiagnosisWindow.window() == null || latestDiagnosisWindow.capturedAt() == null) {
+            return Optional.empty();
+        }
+
+        EcuWindowRequest window = latestDiagnosisWindow.window();
+        if (!vehicleId.equals(window.vehicleId())) {
+            return Optional.empty();
+        }
+        if (window.windowEnd().toInstant().isBefore(requestedAt.minusSeconds(manualPinnedWindowMaxAgeSeconds))) {
+            return Optional.empty();
+        }
+
+        return Optional.of(window);
+    }
+
+    private Optional<EcuWindowRequest> resolveLiveDiagnosisWindow(ManualDiagnosisJobContext context) {
+        return simulatorClient.getLatestDiagnosisWindow()
+                .map(SimulatorDiagnosisWindow::window)
+                .filter(window -> window != null)
+                .filter(window -> context.vehicleId().equals(window.vehicleId()))
+                .filter(window -> !window.windowEnd().toInstant().isBefore(context.requestedAt()));
+    }
+
+    private LightTelemetryMessage buildWindowTelemetry(EcuWindowRequest request) {
+        EcuWindowSample latestSample = request.samples().get(request.samples().size() - 1);
+        return new LightTelemetryMessage(
+                request.vehicleId(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().engineRpm().intValue(),
+                latestSample.control().gear(),
+                request.windowEnd().toInstant()
+        );
+    }
+
+    private LightTelemetryMessage buildManualTelemetry(EcuWindowRequest window, String requestedGear) {
+        Optional<SimulatorDrivingState> drivingState = simulatorClient.getDrivingState();
+        if (drivingState.isPresent()) {
+            SimulatorDrivingState current = drivingState.get();
+            return new LightTelemetryMessage(
+                    window.vehicleId(),
+                    current.speed(),
+                    current.speed(),
+                    current.rpm(),
+                    current.gear(),
+                    Instant.now()
+            );
+        }
+
+        EcuWindowSample latestSample = window.samples().get(window.samples().size() - 1);
+        return new LightTelemetryMessage(
+                window.vehicleId(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().speedObd().intValue(),
+                latestSample.rawSignals().engineRpm().intValue(),
+                requestedGear,
+                window.windowEnd().toInstant()
+        );
+    }
+
     private DashboardDiagnosisMessage publishDiagnosis(
             LightTelemetryMessage telemetry,
             DiagnosisResult diagnosisResult,
@@ -211,7 +248,7 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 watchGuidance,
                 context
         );
-        diagnosisHistoryService.save(diagnosisMessage);
+        diagnosisHistoryService.save(diagnosisResult.vehicleId(), diagnosisMessage);
 
         dashboardPushService.pushLightTelemetry(telemetry);
         dashboardPushService.pushDiagnosis(diagnosisMessage);
@@ -221,61 +258,36 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         return diagnosisMessage;
     }
 
-    /**
-     * Adapts the legacy automatic payload into the minimal AI request shape used by GPT enrichment.
-     */
-    private AiDiagnosisRequest toLegacyAiDiagnosisRequest(LegacyTrackBRequest request) {
+    private AiDiagnosisRequest toAiDiagnosisRequest(EcuWindowRequest request) {
+        ArrayList<AiDiagnosisSample> samples = new ArrayList<>(request.samples().size());
+        for (int i = 0; i < request.samples().size(); i++) {
+            samples.add(toAiDiagnosisSample(request.samples().get(i), i));
+        }
         return new AiDiagnosisRequest(
                 request.vehicleId(),
                 request.windowEnd(),
-                "SIMULATOR_LEGACY_WINDOW",
-                request.scenarioTag(),
-                !"NORMAL".equalsIgnoreCase(request.scenarioTag()),
-                10,
-                1,
-                List.of()
+                "SIMULATOR_ECU_WINDOW",
+                request.faultScenarioId(),
+                !"NORMAL".equalsIgnoreCase(request.faultScenarioId()),
+                request.samples().size(),
+                request.sampleIntervalSec(),
+                samples
         );
     }
 
-    /**
-     * Stub fallback diagnosis for the current averaged legacy Track B payload.
-     */
-    private DiagnosisResult buildLegacyFallbackDiagnosis(LegacyTrackBRequest request) {
-        boolean watch = !"NORMAL".equalsIgnoreCase(request.scenarioTag());
-
-        return new DiagnosisResult(
-                request.vehicleId(),
-                request.windowEnd().toInstant(),
-                watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
-                watch ? 0.74 : 0.04,
-                watch ? 0.24 : 0.0,
-                watch ? List.of(new CauseCandidate(
-                        request.scenarioTag().toLowerCase(Locale.ROOT).replace('_', '-'),
-                        request.scenarioTag(),
-                        0.78
-                )) : List.of(),
-                watch ? 0.78 : 0.97,
-                List.of(
-                        new EvidenceItem("egrError", request.ecuSignals().egrError(), 2.0, request.ecuSignals().egrError() - 2.0),
-                        new EvidenceItem(
-                                "dpfBank1DeltaPressure",
-                                request.ecuSignals().dpfBank1DeltaPressure(),
-                                1.2,
-                                request.ecuSignals().dpfBank1DeltaPressure() - 1.2
-                        ),
-                        new EvidenceItem(
-                                "exhaustPressureBank1",
-                                request.ecuSignals().exhaustPressureBank1(),
-                                1.5,
-                                request.ecuSignals().exhaustPressureBank1() - 1.5
-                        )
-                )
+    private AiDiagnosisSample toAiDiagnosisSample(EcuWindowSample sample, int offsetSec) {
+        return new AiDiagnosisSample(
+                offsetSec,
+                new AiDrivingState(
+                        null,
+                        sample.rawSignals().speedObd().intValue(),
+                        sample.rawSignals().engineRpm().intValue(),
+                        sample.control().gear()
+                ),
+                sample.aiFeatures() == null ? Map.of() : sample.aiFeatures()
         );
     }
 
-    /**
-     * Converts the newest simulator sample into the Track A websocket telemetry shape.
-     */
     private LightTelemetryMessage toTelemetry(SimulatorSnapshotRequest request) {
         SimulatorSnapshotSample sample = request.samples().get(request.samples().size() - 1);
         return new LightTelemetryMessage(
@@ -286,5 +298,20 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 sample.driving().gear(),
                 request.timestamp().toInstant()
         );
+    }
+
+    private enum ManualWindowMode {
+        LIVE_WINDOW,
+        PINNED_LAST_WINDOW
+    }
+
+    private record ManualDiagnosisJobContext(
+            String jobId,
+            String vehicleId,
+            Instant requestedAt,
+            String requestedGear,
+            ManualWindowMode mode,
+            EcuWindowRequest pinnedWindow
+    ) {
     }
 }

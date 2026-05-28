@@ -22,6 +22,9 @@ COLUMN_MAP = {
     "fuel_flow_rate": "FuelFlowRate/Hour(l/hr)",
     "throttle_position": "ThrottlePosition(Manifold)(%)",
     "intake_manifold_pressure": "IntakeManifoldPressure(psi)",
+    "timing_advance": "TimingAdvance(°)",
+    "turbo_boost": "TurboBoost&VacuumGauge(psi)",
+    "voltage": "Voltage(OBDAdapter)(V)",
 }
 
 # These requested signals are not present in the CSV and are derived internally.
@@ -58,6 +61,10 @@ class BaseSensorRow:
     fuel_flow_rate: float
     throttle_position: float
     intake_manifold_pressure: float
+    timing_advance: float
+    turbo_boost: float
+    voltage: float
+    feature_values: dict[str, float | None]
 
 
 class DatasetLoader:
@@ -87,6 +94,10 @@ class DatasetLoader:
                     fuel_flow_rate=values["fuel_flow_rate"] or 0.0,
                     throttle_position=values["throttle_position"] or 0.0,
                     intake_manifold_pressure=(values["intake_manifold_pressure"] or 0.0) * PSI_TO_KPA,
+                    timing_advance=values["timing_advance"] or 0.0,
+                    turbo_boost=values["turbo_boost"] or 0.0,
+                    voltage=values["voltage"] or 0.0,
+                    feature_values={key.lstrip("\ufeff"): _to_float(value) for key, value in raw_row.items()},
                 )
                 rows.append(row)
 

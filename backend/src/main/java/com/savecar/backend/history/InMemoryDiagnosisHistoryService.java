@@ -1,25 +1,46 @@
 package com.savecar.backend.history;
 
+import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/**
- * dashboard 연동 안정화를 위한 메모리 기반 진단 이력 저장소다.
- * 현재 단계에서는 REST 이력/상세/review/pending-count 요구를 먼저 맞춘다.
- */
 @Service
 public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService {
 
     private final ConcurrentHashMap<String, DashboardDiagnosisMessage> records = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, VehicleStatus> lastAutoObservedStatusByVehicle = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Instant> lastAutoWatchSavedAtByVehicle = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DashboardDiagnosisMessage> lastSavedDiagnosisByVehicle = new ConcurrentHashMap<>();
+    private final Duration autoWatchCooldown;
+    private final Duration duplicateWindow = Duration.ofSeconds(30);
+
+    public InMemoryDiagnosisHistoryService(
+            @Value("${savecar.diagnosis.auto-watch-cooldown-seconds:300}") long autoWatchCooldownSeconds
+    ) {
+        this.autoWatchCooldown = Duration.ofSeconds(autoWatchCooldownSeconds);
+    }
 
     @Override
-    public DashboardDiagnosisMessage save(DashboardDiagnosisMessage diagnosisMessage) {
+    public DashboardDiagnosisMessage save(String vehicleId, DashboardDiagnosisMessage diagnosisMessage) {
+        if (!shouldPersistDiagnosis(vehicleId, diagnosisMessage)) {
+            return diagnosisMessage;
+        }
+
         records.put(diagnosisMessage.diagnosisId(), diagnosisMessage);
+        lastSavedDiagnosisByVehicle.put(vehicleId, diagnosisMessage);
+        if (diagnosisMessage.triggerType() == DiagnosisTriggerType.AUTO
+                && diagnosisMessage.status() == VehicleStatus.WATCH) {
+            lastAutoWatchSavedAtByVehicle.put(vehicleId, diagnosisMessage.detectedAt());
+        }
         return diagnosisMessage;
     }
 
@@ -62,5 +83,76 @@ public class InMemoryDiagnosisHistoryService implements DiagnosisHistoryService 
         return records.values().stream()
                 .filter(item -> item.status() == VehicleStatus.WATCH && !item.reviewed())
                 .count();
+    }
+
+    private boolean shouldPersistDiagnosis(String vehicleId, DashboardDiagnosisMessage diagnosisMessage) {
+        DashboardDiagnosisMessage lastSavedDiagnosis = lastSavedDiagnosisByVehicle.get(vehicleId);
+        if (isRecentSemanticDuplicate(lastSavedDiagnosis, diagnosisMessage)) {
+            return false;
+        }
+
+        if (diagnosisMessage.triggerType() == DiagnosisTriggerType.MANUAL) {
+            return true;
+        }
+
+        VehicleStatus currentStatus = diagnosisMessage.status();
+        VehicleStatus previousStatus = lastAutoObservedStatusByVehicle.put(vehicleId, currentStatus);
+
+        if (previousStatus == null) {
+            return currentStatus == VehicleStatus.WATCH;
+        }
+        if (previousStatus != currentStatus) {
+            return true;
+        }
+        if (currentStatus == VehicleStatus.NORMAL) {
+            return false;
+        }
+
+        Instant lastWatchSavedAt = lastAutoWatchSavedAtByVehicle.get(vehicleId);
+        if (lastWatchSavedAt == null) {
+            return true;
+        }
+
+        return !diagnosisMessage.detectedAt().isBefore(lastWatchSavedAt.plus(autoWatchCooldown));
+    }
+
+    private boolean isRecentSemanticDuplicate(
+            DashboardDiagnosisMessage previous,
+            DashboardDiagnosisMessage current
+    ) {
+        if (previous == null) {
+            return false;
+        }
+        if (Duration.between(previous.detectedAt(), current.detectedAt()).abs().compareTo(duplicateWindow) > 0) {
+            return false;
+        }
+        if (previous.status() != current.status()) {
+            return false;
+        }
+        if (!canonicalTitle(previous.title()).equals(canonicalTitle(current.title()))) {
+            return false;
+        }
+
+        int previousProbability = previous.anomalyProbability() == null ? 0 : previous.anomalyProbability();
+        int currentProbability = current.anomalyProbability() == null ? 0 : current.anomalyProbability();
+        return Math.abs(previousProbability - currentProbability) <= 1;
+    }
+
+    private String canonicalTitle(String title) {
+        if (title == null || title.isBlank()) {
+            return "";
+        }
+
+        String upper = title.trim().toUpperCase(Locale.ROOT);
+        if ((upper.contains("EXHAUST") && (upper.contains("OVERHEAT") || upper.contains("CATALYST"))) || title.contains("과열")) {
+            return "EXHAUST_CATALYST_OVERHEAT";
+        }
+        if (upper.contains("COOLING") || title.contains("냉각")) {
+            return "COOLING_DEGRADATION";
+        }
+        if (upper.contains("NORMAL") || title.contains("정상")) {
+            return "NORMAL";
+        }
+        return upper.replaceAll("[\\s_\\-]+", "");
     }
 }

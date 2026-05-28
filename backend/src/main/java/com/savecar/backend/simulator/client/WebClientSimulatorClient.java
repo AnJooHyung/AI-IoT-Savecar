@@ -3,6 +3,7 @@ package com.savecar.backend.simulator.client;
 import com.savecar.backend.simulator.dto.ConsoleRelayRequest;
 import com.savecar.backend.simulator.dto.ManualDiagnosisRequest;
 import com.savecar.backend.simulator.dto.SimulatorBufferStatus;
+import com.savecar.backend.simulator.dto.SimulatorDiagnosisWindow;
 import com.savecar.backend.simulator.dto.SimulatorDrivingState;
 import com.savecar.backend.simulator.dto.SimulatorLatestControl;
 import java.util.Optional;
@@ -21,17 +22,20 @@ public class WebClientSimulatorClient implements SimulatorClient {
     private final String controlLatestPath;
     private final String drivingStatePath;
     private final String bufferStatusPath;
+    private final String diagnosisWindowLatestPath;
 
     public WebClientSimulatorClient(
             @Qualifier("simulatorWebClient") WebClient simulatorWebClient,
             @Value("${savecar.simulator.control-latest-path:/control/latest}") String controlLatestPath,
             @Value("${savecar.simulator.driving-state-path:/simulator/driving-state}") String drivingStatePath,
-            @Value("${savecar.simulator.buffer-status-path:/simulator/buffer-status}") String bufferStatusPath
+            @Value("${savecar.simulator.buffer-status-path:/simulator/buffer-status}") String bufferStatusPath,
+            @Value("${savecar.simulator.diagnosis-window-latest-path:/simulator/diagnosis-window/latest}") String diagnosisWindowLatestPath
     ) {
         this.simulatorWebClient = simulatorWebClient;
         this.controlLatestPath = controlLatestPath;
         this.drivingStatePath = drivingStatePath;
         this.bufferStatusPath = bufferStatusPath;
+        this.diagnosisWindowLatestPath = diagnosisWindowLatestPath;
     }
 
     @Override
@@ -68,6 +72,19 @@ public class WebClientSimulatorClient implements SimulatorClient {
                 .retrieve()
                 .bodyToMono(SimulatorBufferStatus.class)
                 .blockOptional();
+    }
+
+    @Override
+    /**
+     * 수동 진단이 사용할 최신 유효 주행 10초 window를 simulator에서 직접 읽어 온다.
+     */
+    public Optional<SimulatorDiagnosisWindow> getLatestDiagnosisWindow() {
+        return simulatorWebClient.get()
+                .uri(diagnosisWindowLatestPath)
+                .retrieve()
+                .bodyToMono(SimulatorDiagnosisWindow.class)
+                .blockOptional()
+                .filter(SimulatorDiagnosisWindow::available);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.savecar.backend.diagnosis;
 
+import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.simulator.dto.AirIntakeEcuSnapshot;
 import com.savecar.backend.simulator.dto.EngineEcuSnapshot;
 import com.savecar.backend.simulator.dto.ExhaustEcuSnapshot;
@@ -12,45 +13,43 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SimulatorSnapshotMapperTest {
 
     private final SimulatorSnapshotMapper mapper = new SimulatorSnapshotMapper();
 
     @Test
-    void mapsSnapshotPayloadToAiDiagnosisRequest() {
+    void mapsSnapshotToAiDiagnosisRequestUsingDrivingStateAndModelFeaturesOnly() {
         SimulatorSnapshotRequest request = new SimulatorSnapshotRequest(
                 "DIESEL-001",
-                OffsetDateTime.parse("2026-05-14T12:00:00Z"),
-                "VIRTUAL_HPC",
-                "SMELL_EXHAUST",
-                "매캐한 배기가스 냄새",
+                OffsetDateTime.parse("2026-05-20T12:00:00Z"),
+                "SIMULATOR",
+                "EXHAUST_CATALYST_OVERHEAT",
+                "배기/촉매 과열",
                 true,
                 10,
                 1,
                 List.of(
                         new SimulatorSnapshotSample(
                                 0,
-                                new SimulatorDrivingState(18420.7, 78, 3200, "D"),
+                                new SimulatorDrivingState(18420.7, 47, 2176, "D"),
                                 new SimulatorEcuGroups(
-                                        new EngineEcuSnapshot(42.0, 69.0, 1.56),
-                                        new AirIntakeEcuSnapshot(8.03, 45.0, 6.82),
-                                        new ExhaustEcuSnapshot(12.0, 0.5, 5.1, 2.14, 256.47)
+                                        new EngineEcuSnapshot(29.8, 87.0, 5.6),
+                                        new AirIntakeEcuSnapshot(8.0, 45.0, 6.8),
+                                        new ExhaustEcuSnapshot(12.0, 15.4, 2.15, 2.4, 256.4)
                                 )
                         )
                 )
         );
 
-        var mapped = mapper.toAiDiagnosisRequest(request);
+        AiDiagnosisRequest mapped = mapper.toAiDiagnosisRequest(request);
 
         assertEquals("DIESEL-001", mapped.vehicleId());
-        assertEquals("SMELL_EXHAUST", mapped.scenarioId());
-        assertEquals(10, mapped.snapshotWindowSec());
-        assertEquals(1, mapped.sampleIntervalSec());
+        assertEquals("EXHAUST_CATALYST_OVERHEAT", mapped.scenarioId());
         assertEquals(1, mapped.samples().size());
-        assertEquals(3200, mapped.samples().get(0).driving().rpm());
-        assertEquals(69.0, mapped.samples().get(0).engineEcu().coolantTemp());
-        assertEquals(6.82, mapped.samples().get(0).airIntakeEcu().intakeManifoldPressure());
-        assertEquals(256.47, mapped.samples().get(0).exhaustEcu().dpfBank1InletTemp());
+        assertEquals(47, mapped.samples().get(0).driving().speed());
+        assertEquals(2176, mapped.samples().get(0).driving().rpm());
+        assertTrue(mapped.samples().get(0).modelFeatures().isEmpty());
     }
 }
