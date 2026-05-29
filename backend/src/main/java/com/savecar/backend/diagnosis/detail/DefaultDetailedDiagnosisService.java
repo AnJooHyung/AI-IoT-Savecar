@@ -298,7 +298,7 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 .map(candidate -> new DiagnosisCauseView(
                         candidate.code(),
                         candidate.label(),
-                        candidate.probability()
+                        toIntegerPercentage(candidate.probability())
                 ))
                 .toList();
         DiagnosisCauseView primaryCause = causes.isEmpty() ? null : causes.getFirst();
@@ -454,8 +454,12 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 .orElse(DetailedDiagnosisFeatureCatalog.COOLING);
     }
 
-    private int toPercentage(double value) {
-        return (int) Math.round(value * 100.0);
+    private double toPercentage(double value) {
+        return Math.round(value * 1000.0) / 10.0;
+    }
+
+    private int toIntegerPercentage(double value) {
+        return (int) Math.round(value);
     }
 
     private List<DiagnosisEvidenceView> buildDetailedEvidence(
