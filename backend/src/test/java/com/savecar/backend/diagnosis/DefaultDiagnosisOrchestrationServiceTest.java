@@ -3,9 +3,11 @@ package com.savecar.backend.diagnosis;
 import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.client.DiagnosisClient;
+import com.savecar.backend.diagnosis.detail.DetailedDiagnosisScoreCalculator;
+import com.savecar.backend.diagnosis.detail.DiagnosisContextService;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
-import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
 import com.savecar.backend.simulator.dto.EcuWindowControlSnapshot;
@@ -36,9 +38,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.scheduling.TaskScheduler;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -50,8 +52,6 @@ class DefaultDiagnosisOrchestrationServiceTest {
 
     @Mock
     private DiagnosisClient diagnosisClient;
-    @Mock
-    private GptEnrichmentService gptEnrichmentService;
     @Mock
     private DashboardPushService dashboardPushService;
     @Mock
@@ -65,16 +65,19 @@ class DefaultDiagnosisOrchestrationServiceTest {
     @Mock
     private DiagnosisHistoryService diagnosisHistoryService;
     @Mock
+    private DiagnosisContextService diagnosisContextService;
+    @Mock
     private TaskScheduler taskScheduler;
 
     private final Executor directExecutor = Runnable::run;
+    private final DetailedDiagnosisScoreCalculator detailedDiagnosisScoreCalculator = new DetailedDiagnosisScoreCalculator();
 
     @Test
     void handlesTrackBAutoDiagnosisThroughDiagnosisClient() {
         DefaultDiagnosisOrchestrationService service = newService();
         EcuWindowRequest request = buildWindow("DIESEL-001", "EXHAUST_CATALYST_OVERHEAT", "2026-05-20T12:00:00Z");
 
-        when(diagnosisClient.requestDiagnosis(any())).thenReturn(watchResult("DIESEL-001", "exhaust-catalyst-overheat", "배기/촉매 과열"));
+        when(diagnosisClient.evaluateDiagnosis(any())).thenReturn(evaluation(watchResult("DIESEL-001", "exhaust-catalyst-overheat", "배기/촉매 과열")));
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
                 .thenReturn(message("diag-auto", DiagnosisTriggerType.AUTO, null, "배기/촉매 과열", VehicleStatus.WATCH));
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
@@ -84,18 +87,18 @@ class DefaultDiagnosisOrchestrationServiceTest {
 
         service.handleEcuWindowRequest(request);
 
-        verify(diagnosisClient).requestDiagnosis(any());
-        verify(gptEnrichmentService, never()).enrichIfWatch(any(), any());
+        verify(diagnosisClient).evaluateDiagnosis(any());
         verify(dashboardPushService).pushLightTelemetry(any(LightTelemetryMessage.class));
         verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisContextService).save(any());
     }
 
     @Test
-    void publishesNormalWithoutWatchGuidanceWhenDiagnosisClientReturnsNormal() {
+    void publishesNormalWithoutExtraGuidanceWhenDiagnosisClientReturnsNormal() {
         DefaultDiagnosisOrchestrationService service = newService();
         EcuWindowRequest request = buildWindow("DIESEL-001", "NORMAL", "2026-05-20T12:00:00Z");
 
-        when(diagnosisClient.requestDiagnosis(any())).thenReturn(normalResult("DIESEL-001"));
+        when(diagnosisClient.evaluateDiagnosis(any())).thenReturn(evaluation(normalResult("DIESEL-001")));
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
                 .thenReturn(message("diag-normal", DiagnosisTriggerType.AUTO, null, "정상 주행 상태", VehicleStatus.NORMAL));
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
@@ -105,13 +108,32 @@ class DefaultDiagnosisOrchestrationServiceTest {
 
         service.handleEcuWindowRequest(request);
 
-        verify(diagnosisClient).requestDiagnosis(any());
-        verify(gptEnrichmentService, never()).enrichIfWatch(any(), any());
+        verify(diagnosisClient).evaluateDiagnosis(any());
         verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisContextService).save(any());
     }
 
     @Test
-    void startsManualDiagnosisInParkUsingPinnedWindow() {
+    void ignoresNullAiFeatureEntriesWhenStoringDiagnosisContext() {
+        DefaultDiagnosisOrchestrationService service = newService();
+        EcuWindowRequest request = buildWindowWithNullableAiFeatures("DIESEL-001", "COOLING_DEGRADATION", "2026-05-20T12:00:00Z");
+
+        when(diagnosisClient.evaluateDiagnosis(any())).thenReturn(evaluation(watchResult("DIESEL-001", "cooling-degradation", "냉각 성능 저하")));
+        when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
+                .thenReturn(message("diag-null-features", DiagnosisTriggerType.AUTO, null, "냉각 성능 저하", VehicleStatus.WATCH));
+        when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
+                .thenReturn(new DashboardCompatibilityMessage(null, null, null));
+        when(diagnosisHistoryService.save(eq("DIESEL-001"), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
+
+        assertDoesNotThrow(() -> service.handleEcuWindowRequest(request));
+
+        verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisContextService).save(any());
+    }
+
+    @Test
+    void startsManualDiagnosisInParkUsingPinnedWindowWithoutGpt() {
         DefaultDiagnosisOrchestrationService service = newService();
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
         OffsetDateTime recentStart = OffsetDateTime.now().minusSeconds(10);
@@ -129,8 +151,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         ));
         when(taskScheduler.schedule(runnableCaptor.capture(), any(Instant.class))).thenReturn(null);
         when(simulatorClient.getDrivingState()).thenReturn(Optional.of(new SimulatorDrivingState(18420.7, 0, 850, "P")));
-        when(diagnosisClient.requestDiagnosis(any())).thenReturn(watchResult("DIESEL-001", "exhaust-catalyst-overheat", "배기/촉매 과열"));
-        when(gptEnrichmentService.enrichIfWatch(any(), any())).thenReturn(Optional.empty());
+        when(diagnosisClient.evaluateDiagnosis(any())).thenReturn(evaluation(watchResult("DIESEL-001", "exhaust-catalyst-overheat", "배기/촉매 과열")));
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
                 .thenReturn(message("diag-manual", DiagnosisTriggerType.MANUAL, "job-1", "배기/촉매 과열", VehicleStatus.WATCH));
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
@@ -143,13 +164,13 @@ class DefaultDiagnosisOrchestrationServiceTest {
         assertNotNull(jobId);
         runnableCaptor.getValue().run();
 
-        verify(diagnosisClient).requestDiagnosis(any());
-        verify(gptEnrichmentService).enrichIfWatch(any(), any());
+        verify(diagnosisClient).evaluateDiagnosis(any());
         verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisContextService).save(any());
     }
 
     @Test
-    void doesNotCallGptForManualDiagnosisWhileDriving() {
+    void doesNotCallDetailedGptForManualDiagnosisWhileDriving() {
         DefaultDiagnosisOrchestrationService service = newService();
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
         OffsetDateTime freshStart = OffsetDateTime.now().minusSeconds(5);
@@ -167,7 +188,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 )
         ));
         when(simulatorClient.getDrivingState()).thenReturn(Optional.of(new SimulatorDrivingState(18420.7, 35, 1700, "D")));
-        when(diagnosisClient.requestDiagnosis(any())).thenReturn(watchResult("DIESEL-001", "cooling-degradation", "냉각 성능 저하"));
+        when(diagnosisClient.evaluateDiagnosis(any())).thenReturn(evaluation(watchResult("DIESEL-001", "cooling-degradation", "냉각 성능 저하")));
         when(dashboardDiagnosisMapper.toDashboardDiagnosisMessage(any(), any(), any()))
                 .thenReturn(message("diag-manual-d", DiagnosisTriggerType.MANUAL, "job-2", "냉각 성능 저하", VehicleStatus.WATCH));
         when(dashboardCompatibilityMapper.toCompatibilityMessage(any(), any(), any()))
@@ -178,9 +199,9 @@ class DefaultDiagnosisOrchestrationServiceTest {
         service.handleManualDiagnosisRequest(new ManualDiagnosisRequest("DIESEL-001", "dashboard", "manual-start"));
         runnableCaptor.getValue().run();
 
-        verify(diagnosisClient).requestDiagnosis(any());
-        verify(gptEnrichmentService, never()).enrichIfWatch(any(), any());
+        verify(diagnosisClient).evaluateDiagnosis(any());
         verify(dashboardPushService).pushDiagnosis(any(DashboardDiagnosisMessage.class));
+        verify(diagnosisContextService).save(any());
     }
 
     @Test
@@ -219,7 +240,7 @@ class DefaultDiagnosisOrchestrationServiceTest {
         service.handleManualDiagnosisRequest(new ManualDiagnosisRequest("DIESEL-001", "dashboard", "manual-start"));
         runnableCaptor.getValue().run();
 
-        verify(diagnosisClient, never()).requestDiagnosis(any());
+        verify(diagnosisClient, never()).evaluateDiagnosis(any());
         verify(dashboardPushService, never()).pushDiagnosis(any(DashboardDiagnosisMessage.class));
         verify(diagnosisHistoryService, never()).save(eq("DIESEL-001"), any());
     }
@@ -227,18 +248,23 @@ class DefaultDiagnosisOrchestrationServiceTest {
     private DefaultDiagnosisOrchestrationService newService() {
         return new DefaultDiagnosisOrchestrationService(
                 diagnosisClient,
-                gptEnrichmentService,
                 dashboardPushService,
                 simulatorSnapshotMapper,
                 dashboardDiagnosisMapper,
                 dashboardCompatibilityMapper,
                 simulatorClient,
                 diagnosisHistoryService,
+                diagnosisContextService,
+                detailedDiagnosisScoreCalculator,
                 taskScheduler,
                 directExecutor,
                 10,
                 30
         );
+    }
+
+    private DiagnosisEvaluation evaluation(DiagnosisResult diagnosisResult) {
+        return DiagnosisEvaluation.fromResult(diagnosisResult);
     }
 
     private DiagnosisResult watchResult(String vehicleId, String code, String label) {
@@ -285,6 +311,34 @@ class DefaultDiagnosisOrchestrationServiceTest {
         );
     }
 
+    private EcuWindowRequest buildWindowWithNullableAiFeatures(String vehicleId, String scenarioTag, String startTime) {
+        OffsetDateTime start = OffsetDateTime.parse(startTime);
+        java.util.LinkedHashMap<String, Double> aiFeatures = new java.util.LinkedHashMap<>();
+        aiFeatures.put("EngineCoolantTemperature(°C)", 108.0);
+        aiFeatures.put("Voltage(OBDAdapter)(V)", null);
+        aiFeatures.put("TimingAdvance(°)", 24.0);
+
+        return new EcuWindowRequest(
+                vehicleId,
+                "window-null-" + start.toEpochSecond(),
+                start,
+                start.plusSeconds(9),
+                1,
+                scenarioTag,
+                scenarioTag,
+                List.of(),
+                List.of(
+                        new EcuWindowSample(
+                                start,
+                                new EcuWindowRawSignals(2200.0, 48.0, 42.0, 96.0, 48.0, 7.2, 35.0, 84.0),
+                                new EcuWindowDerivedSignals(18.0, 7.1, 2.8, 3.9, 465.0, 11.2, 33.0),
+                                aiFeatures,
+                                new EcuWindowControlSnapshot("D", 45.0, 0.0)
+                        )
+                )
+        );
+    }
+
     private EcuWindowSample sample(
             OffsetDateTime time,
             double rpm,
@@ -321,7 +375,9 @@ class DefaultDiagnosisOrchestrationServiceTest {
                 jobId,
                 title,
                 status == VehicleStatus.WATCH ? 82 : 97,
-                status == VehicleStatus.WATCH ? "주의가 필요한 이상 신호입니다." : "현재 수집된 기준값에서는 정상 범위입니다.",
+                status == VehicleStatus.WATCH
+                        ? "주의가 필요한 이상 징후가 감지되었습니다."
+                        : "현재 수집된 기준값에서는 정상 범위입니다.",
                 List.of(),
                 List.of(),
                 List.of(),

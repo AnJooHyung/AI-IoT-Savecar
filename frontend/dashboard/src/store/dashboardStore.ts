@@ -1,24 +1,23 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 import type {
-  CauseCandidate,
   ChecklistAnswer,
   DiagnosisRecordDetail,
   DiagnosisRecordSummary,
-} from '../types/diagnosis';
+} from "../types/diagnosis";
 import type {
   DashboardScreen,
   LightTelemetry,
   VehicleStatus,
-} from '../types/telemetry';
+} from "../types/telemetry";
 
 type ManualDiagnosisState = {
-  status: 'idle' | 'starting' | 'collecting' | 'completed';
+  status: "idle" | "starting" | "collecting" | "completed";
   jobId: string | null;
   startedAt: string | null;
   suppressAutoResults: boolean;
 };
 
-type IssueSuppressionSource = 'dismissed' | 'self_check_same_issue';
+type IssueSuppressionSource = "dismissed" | "self_check_same_issue";
 
 type IssueSuppression = {
   issueKey: string;
@@ -35,6 +34,7 @@ type DashboardStore = {
   diagnosisHistory: DiagnosisRecordSummary[];
   selectedHistoryDiagnosisId: string | null;
   selectedHistoryDiagnosis: DiagnosisRecordDetail | null;
+  detailSessionId: string | null;
   pendingCount: number;
   currentQuestionIndex: number;
   checklistAnswers: Record<string, ChecklistAnswer>;
@@ -47,6 +47,7 @@ type DashboardStore = {
   setActiveDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
   setSelectedHistoryDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
   setSelectedHistoryDiagnosisId: (diagnosisId: string | null) => void;
+  setDetailSessionId: (sessionId: string | null) => void;
   setPendingCount: (count: number) => void;
   setHistoryLoading: (loading: boolean) => void;
   startManualDiagnosisRequest: () => void;
@@ -66,11 +67,11 @@ type DashboardStore = {
 const initialTelemetry: LightTelemetry = {
   speed: 0,
   rpm: 820,
-  gear: 'P',
+  gear: "P",
 };
 
 const initialManualDiagnosis: ManualDiagnosisState = {
-  status: 'idle',
+  status: "idle",
   jobId: null,
   startedAt: null,
   suppressAutoResults: false,
@@ -80,99 +81,26 @@ const AUTO_WATCH_HISTORY_COOLDOWN_MS = 5 * 60 * 1000;
 const DUPLICATE_HISTORY_WINDOW_MS = 30 * 1000;
 const DISMISSED_ISSUE_SNOOZE_MS = 10 * 60 * 1000;
 
-const normalizeProbabilities = (candidates: CauseCandidate[]) => {
-  const total = candidates.reduce((sum, item) => sum + item.probability, 0);
-  if (total === 0) {
-    return candidates;
-  }
-
-  const normalized = candidates.map((candidate, index) => {
-    if (index === candidates.length - 1) {
-      const used = candidates
-        .slice(0, -1)
-        .reduce(
-          (sum, item) => sum + Math.round((item.probability / total) * 100),
-          0,
-        );
-      return { ...candidate, probability: Math.max(0, 100 - used) };
-    }
-
-    return {
-      ...candidate,
-      probability: Math.round((candidate.probability / total) * 100),
-    };
-  });
-
-  return normalized.sort((a, b) => b.probability - a.probability);
-};
-
-const rebalanceCauses = (
-  causes: CauseCandidate[],
-  answer: ChecklistAnswer,
-  index: number,
-): CauseCandidate[] => {
-  const shifts: Record<ChecklistAnswer, number[]> = {
-    YES: [5, 0, -5],
-    NO: [-3, 4, -1],
-    UNKNOWN: [1, -1, 0],
-  };
-
-  return normalizeProbabilities(
-    causes.map((cause, causeIndex) => {
-      const shiftVector = shifts[answer];
-      const rawShift = shiftVector[causeIndex] ?? 0;
-      const damping = Math.max(1, 3 - Math.floor(index / 2));
-      return {
-        ...cause,
-        probability: Math.max(1, cause.probability + rawShift * damping),
-      };
-    }),
-  );
-};
-
 const canonicalDiagnosisTitle = (title: string) => {
   const normalized = title.trim();
   const upper = normalized.toUpperCase();
 
   if (
-    (upper.includes('DPF') && upper.includes('BLOCKAGE')) ||
-    normalized.includes('DPF 막힘')
+    (upper.includes("EXHAUST") && upper.includes("OVERHEAT")) ||
+    normalized.includes("배기/촉매 과열")
   ) {
-    return 'DPF_BLOCKAGE';
-  }
-  if (
-    (upper.includes('EXHAUST') && upper.includes('OVERHEAT')) ||
-    normalized.includes('배기/촉매 과열')
-  ) {
-    return 'EXHAUST_OVERHEAT';
-  }
-  if (upper.includes('COOLING') || normalized.includes('냉각')) {
-    return 'COOLING_DEGRADATION';
-  }
-  if (
-    (upper.includes('SMELL') && upper.includes('EXHAUST')) ||
-    normalized.includes('매연') ||
-    normalized.includes('배기가스')
-  ) {
-    return 'SMELL_EXHAUST';
-  }
-  if (
-    (upper.includes('SMELL') && upper.includes('BURN')) ||
-    normalized.includes('타는 냄새')
-  ) {
-    return 'SMELL_BURNING';
-  }
-  if (
-    (upper.includes('SMELL') && upper.includes('FUEL')) ||
-    normalized.includes('연료 냄새')
-  ) {
-    return 'SMELL_FUEL';
-  }
-  if (upper.includes('NORMAL') || normalized.includes('정상')) {
-    return 'NORMAL';
+    return "EXHAUST_OVERHEAT";
   }
 
-  return upper.replace(/[\s_-]+/g, '');
+  if (upper.includes("COOLING") || normalized.includes("냉각")) {
+    return "COOLING_DEGRADATION";
+  }
+
+  if (upper.includes("NORMAL") || normalized.includes("정상")) {
+    return "NORMAL";
+  }
+
+  return upper.replace(/[\s_-]+/g, "");
 };
 
 const isRecentSemanticDuplicate = (
@@ -207,15 +135,15 @@ const shouldPersistDiagnosisInHistory = (
     return false;
   }
 
-  if (diagnosis.triggerType !== 'AUTO') {
+  if (diagnosis.triggerType !== "AUTO") {
     return true;
   }
 
-  const autoHistory = history.filter((item) => item.triggerType === 'AUTO');
+  const autoHistory = history.filter((item) => item.triggerType === "AUTO");
   const latestAuto = autoHistory[0];
 
   if (!latestAuto) {
-    return diagnosis.status === 'WATCH';
+    return diagnosis.status === "WATCH";
   }
 
   if (
@@ -229,11 +157,11 @@ const shouldPersistDiagnosisInHistory = (
     return true;
   }
 
-  if (diagnosis.status === 'NORMAL') {
+  if (diagnosis.status === "NORMAL") {
     return false;
   }
 
-  const latestAutoWatch = autoHistory.find((item) => item.status === 'WATCH');
+  const latestAutoWatch = autoHistory.find((item) => item.status === "WATCH");
   if (!latestAutoWatch) {
     return true;
   }
@@ -250,10 +178,10 @@ const shouldOpenWatchAlert = (
   diagnosis: DiagnosisRecordDetail,
   shouldPersistInHistory: boolean,
 ) => {
-  if (diagnosis.status !== 'WATCH') {
+  if (diagnosis.status !== "WATCH") {
     return false;
   }
-  if (diagnosis.triggerType === 'MANUAL') {
+  if (diagnosis.triggerType === "MANUAL") {
     return true;
   }
   if (!shouldPersistInHistory) {
@@ -264,7 +192,7 @@ const shouldOpenWatchAlert = (
   }
 
   return !(
-    state.activeDiagnosis.status === 'WATCH' &&
+    state.activeDiagnosis.status === "WATCH" &&
     !state.activeDiagnosis.reviewed &&
     canonicalDiagnosisTitle(state.activeDiagnosis.title) ===
       canonicalDiagnosisTitle(diagnosis.title)
@@ -272,15 +200,15 @@ const shouldOpenWatchAlert = (
 };
 
 const shouldLockActiveDiagnosis = (screen: DashboardScreen) =>
-  screen === 'AI_SELF_CHECK' ||
-  screen === 'CHECK_COMPLETE' ||
-  screen === 'RESULT_GUIDE' ||
-  screen === 'DIAGNOSIS_HISTORY';
+  screen === "AI_SELF_CHECK" ||
+  screen === "CHECK_COMPLETE" ||
+  screen === "RESULT_GUIDE" ||
+  screen === "DIAGNOSIS_HISTORY";
 
 const isSelfCheckProtectedScreen = (screen: DashboardScreen) =>
-  screen === 'AI_SELF_CHECK' ||
-  screen === 'CHECK_COMPLETE' ||
-  screen === 'RESULT_GUIDE';
+  screen === "AI_SELF_CHECK" ||
+  screen === "CHECK_COMPLETE" ||
+  screen === "RESULT_GUIDE";
 
 const pruneIssueSuppressions = (
   suppressions: IssueSuppression[],
@@ -288,7 +216,7 @@ const pruneIssueSuppressions = (
 ) =>
   suppressions.filter(
     (suppression) =>
-      suppression.source === 'self_check_same_issue' ||
+      suppression.source === "self_check_same_issue" ||
       suppression.expiresAt === null ||
       suppression.expiresAt > now,
   );
@@ -309,7 +237,7 @@ const replaceIssueSuppression = (
 
 const clearSelfCheckIssueSuppressions = (suppressions: IssueSuppression[]) =>
   suppressions.filter(
-    (suppression) => suppression.source !== 'self_check_same_issue',
+    (suppression) => suppression.source !== "self_check_same_issue",
   );
 
 const sortByDetectedAtDesc = (history: DiagnosisRecordSummary[]) =>
@@ -320,14 +248,15 @@ const sortByDetectedAtDesc = (history: DiagnosisRecordSummary[]) =>
   );
 
 export const useDashboardStore = create<DashboardStore>((set) => ({
-  vehicleStatus: 'NORMAL',
-  screen: 'MAIN_DASHBOARD',
+  vehicleStatus: "NORMAL",
+  screen: "MAIN_DASHBOARD",
   telemetry: initialTelemetry,
   activeDiagnosis: null,
   pendingWatchDiagnosis: null,
   diagnosisHistory: [],
   selectedHistoryDiagnosisId: null,
   selectedHistoryDiagnosis: null,
+  detailSessionId: null,
   pendingCount: 0,
   currentQuestionIndex: 0,
   checklistAnswers: {},
@@ -353,18 +282,18 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         ? canonicalDiagnosisTitle(state.activeDiagnosis.title)
         : null;
       const sameIssueWhileProtected =
-        diagnosis.triggerType === 'AUTO' &&
+        diagnosis.triggerType === "AUTO" &&
         isSelfCheckProtectedScreen(state.screen) &&
         activeIssueKey === incomingIssueKey;
       const dismissedSuppressionActive =
-        diagnosis.triggerType === 'AUTO' &&
+        diagnosis.triggerType === "AUTO" &&
         issueSuppressions.some(
           (suppression) =>
-            suppression.source === 'dismissed' &&
+            suppression.source === "dismissed" &&
             suppression.issueKey === incomingIssueKey,
         );
       const suppressedByPolicy =
-        diagnosis.status === 'WATCH' &&
+        diagnosis.status === "WATCH" &&
         (sameIssueWhileProtected || dismissedSuppressionActive);
 
       const historyItem: DiagnosisRecordSummary = {
@@ -396,7 +325,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         : state.diagnosisHistory;
 
       const nextPendingCount = nextHistory.filter(
-        (item) => item.status === 'WATCH' && !item.reviewed,
+        (item) => item.status === "WATCH" && !item.reviewed,
       ).length;
       const preserveCurrentDiagnosis =
         shouldLockActiveDiagnosis(state.screen) && state.activeDiagnosis;
@@ -406,27 +335,32 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       const blockPendingWatchReplacement =
         isSelfCheckProtectedScreen(state.screen) && preserveCurrentDiagnosis;
       const nextPendingWatchDiagnosis =
-        diagnosis.status === 'WATCH'
+        diagnosis.status === "WATCH"
           ? suppressedByPolicy || blockPendingWatchReplacement
             ? state.pendingWatchDiagnosis
             : diagnosis
-          : state.pendingWatchDiagnosis;
+          : null;
 
-      if (diagnosis.status !== 'WATCH') {
+      if (diagnosis.status !== "WATCH") {
         return {
           activeDiagnosis: nextActiveDiagnosis,
           pendingWatchDiagnosis: nextPendingWatchDiagnosis,
           diagnosisHistory: nextHistory,
           pendingCount: nextPendingCount,
-          vehicleStatus: 'NORMAL' as const,
+<<<<<<< HEAD
+          vehicleStatus: "NORMAL" as const,
           issueSuppressions,
+=======
+          vehicleStatus: 'NORMAL' as const,
+          issueSuppressions: [],
+>>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
         };
       }
 
       const nextIssueSuppressions = sameIssueWhileProtected
         ? replaceIssueSuppression(issueSuppressions, {
             issueKey: incomingIssueKey,
-            source: 'self_check_same_issue',
+            source: "self_check_same_issue",
             expiresAt: null,
           })
         : issueSuppressions;
@@ -441,7 +375,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
           preserveCurrentDiagnosis
             ? state.screen
             : shouldOpenWatchAlert(state, diagnosis, shouldPersistInHistory)
-              ? ('WATCH_ALERT' as const)
+              ? ("WATCH_ALERT" as const)
               : state.screen,
         currentQuestionIndex: preserveCurrentDiagnosis
           ? state.currentQuestionIndex
@@ -458,12 +392,13 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
     set({ selectedHistoryDiagnosis: diagnosis }),
   setSelectedHistoryDiagnosisId: (diagnosisId) =>
     set({ selectedHistoryDiagnosisId: diagnosisId }),
+  setDetailSessionId: (sessionId) => set({ detailSessionId: sessionId }),
   setPendingCount: (count) => set({ pendingCount: count }),
   setHistoryLoading: (loading) => set({ historyLoading: loading }),
   startManualDiagnosisRequest: () =>
     set({
       manualDiagnosis: {
-        status: 'starting',
+        status: "starting",
         jobId: null,
         startedAt: null,
         suppressAutoResults: false,
@@ -472,7 +407,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
   markManualDiagnosisCollecting: (jobId) =>
     set({
       manualDiagnosis: {
-        status: 'collecting',
+        status: "collecting",
         jobId,
         startedAt: new Date().toISOString(),
         suppressAutoResults: true,
@@ -482,13 +417,14 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
     set((state) => ({
       manualDiagnosis: {
         ...state.manualDiagnosis,
-        status: 'completed',
+        status: "completed",
         suppressAutoResults: false,
       },
     })),
   clearManualDiagnosis: () => set({ manualDiagnosis: initialManualDiagnosis }),
-  openHistory: () => set({ screen: 'DIAGNOSIS_HISTORY' }),
-  closeHistory: () => set({ screen: 'MAIN_DASHBOARD' }),
+  openHistory: () => set({ screen: "DIAGNOSIS_HISTORY" }),
+  closeHistory: () =>
+    set({ screen: "MAIN_DASHBOARD", detailSessionId: null }),
   startSelfCheck: () =>
     set((state) => {
       if (!state.activeDiagnosis) {
@@ -499,17 +435,18 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         pruneIssueSuppressions(state.issueSuppressions, Date.now()),
         {
           issueKey: canonicalDiagnosisTitle(state.activeDiagnosis.title),
-          source: 'self_check_same_issue',
+          source: "self_check_same_issue",
           expiresAt: null,
         },
       );
 
       return {
-        screen: 'AI_SELF_CHECK' as const,
+        screen: "AI_SELF_CHECK" as const,
         currentQuestionIndex: 0,
         checklistAnswers: {},
         issueSuppressions,
         pendingWatchDiagnosis: null,
+        detailSessionId: state.detailSessionId,
       };
     }),
   answerQuestion: (questionId, answer) =>
@@ -526,59 +463,53 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       const allAnswered = nextIndex >= state.activeDiagnosis.checklist.length;
 
       return {
-        activeDiagnosis: {
-          ...state.activeDiagnosis,
-          causes: rebalanceCauses(
-            state.activeDiagnosis.causes,
-            answer,
-            state.currentQuestionIndex,
-          ),
-        },
         checklistAnswers: nextAnswers,
         currentQuestionIndex: allAnswered
           ? state.currentQuestionIndex
           : nextIndex,
-        screen: allAnswered ? 'CHECK_COMPLETE' : 'AI_SELF_CHECK',
+        screen: allAnswered ? "CHECK_COMPLETE" : "AI_SELF_CHECK",
       };
     }),
-  showResult: () => set({ screen: 'RESULT_GUIDE' }),
+  showResult: () => set({ screen: "RESULT_GUIDE" }),
   dismissWatch: () =>
     set((state) => {
       const now = Date.now();
       const warningDiagnosis =
         state.pendingWatchDiagnosis ??
-        (state.activeDiagnosis?.status === 'WATCH'
+        (state.activeDiagnosis?.status === "WATCH"
           ? state.activeDiagnosis
           : null);
       const issueSuppressions = clearSelfCheckIssueSuppressions(
         pruneIssueSuppressions(state.issueSuppressions, now),
       );
       const nextIssueSuppressions =
-        warningDiagnosis && warningDiagnosis.triggerType === 'AUTO'
+        warningDiagnosis && warningDiagnosis.triggerType === "AUTO"
           ? replaceIssueSuppression(issueSuppressions, {
               issueKey: canonicalDiagnosisTitle(warningDiagnosis.title),
-              source: 'dismissed',
+              source: "dismissed",
               expiresAt: now + DISMISSED_ISSUE_SNOOZE_MS,
             })
           : issueSuppressions;
 
       return {
-        screen: 'MAIN_DASHBOARD' as const,
+        screen: "MAIN_DASHBOARD" as const,
         vehicleStatus: state.vehicleStatus,
         issueSuppressions: nextIssueSuppressions,
         pendingWatchDiagnosis: null,
+        detailSessionId: null,
       };
     }),
   resetToMain: () =>
     set((state) => ({
       vehicleStatus: state.diagnosisHistory[0]?.status ?? state.vehicleStatus,
-      screen: 'MAIN_DASHBOARD',
+      screen: "MAIN_DASHBOARD",
       currentQuestionIndex: 0,
       checklistAnswers: {},
       issueSuppressions: clearSelfCheckIssueSuppressions(
         pruneIssueSuppressions(state.issueSuppressions, Date.now()),
       ),
       pendingWatchDiagnosis: null,
+      detailSessionId: null,
     })),
   markDiagnosisReviewedLocally: (diagnosisId) =>
     set((state) => {
@@ -598,7 +529,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         item.diagnosisId === diagnosisId ? { ...item, reviewed: true } : item,
       );
       const pendingCount = nextHistory.filter(
-        (item) => item.status === 'WATCH' && !item.reviewed,
+        (item) => item.status === "WATCH" && !item.reviewed,
       ).length;
 
       return {
@@ -607,7 +538,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         selectedHistoryDiagnosis,
         diagnosisHistory: nextHistory,
         pendingCount,
-        vehicleStatus: pendingCount > 0 ? 'WATCH' : 'NORMAL',
+        vehicleStatus: pendingCount > 0 ? "WATCH" : "NORMAL",
       };
     }),
 }));

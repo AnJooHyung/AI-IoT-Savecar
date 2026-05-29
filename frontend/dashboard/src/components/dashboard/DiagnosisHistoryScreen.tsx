@@ -1,5 +1,8 @@
 import { ChevronLeft, Clock3, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { DiagnosisRecordDetail, DiagnosisRecordSummary } from "../../types/diagnosis";
+import type {
+  DiagnosisRecordDetail,
+  DiagnosisRecordSummary,
+} from "../../types/diagnosis";
 import { ActionButton } from "../common/ActionButton";
 import { ResultGuideScreen } from "./ResultGuideScreen";
 
@@ -34,8 +37,12 @@ export const DiagnosisHistoryScreen = ({
     <section className="flex h-full min-h-0 flex-col rounded-[28px] border border-white/10 bg-white/[0.045] p-6 shadow-glass backdrop-blur-2xl">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">Diagnosis History</p>
-          <h2 className="mt-2 font-display text-3xl text-zinc-50">전체 진단 내역</h2>
+          <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
+            Diagnosis History
+          </p>
+          <h2 className="mt-2 font-display text-3xl text-zinc-50">
+            전체 진단 내역
+          </h2>
         </div>
         <ActionButton variant="ghost" onClick={onBack}>
           <span className="inline-flex items-center gap-2">
@@ -94,7 +101,9 @@ export const DiagnosisHistoryScreen = ({
                         {reviewed ? "확인 완료" : "미확인"}
                       </span>
                       {item.status === "WATCH" ? (
-                        <p className="text-sm text-amber-100">{item.anomalyProbability}%</p>
+                        <p className="text-sm text-amber-100">
+                          {item.anomalyProbability}%
+                        </p>
                       ) : null}
                     </div>
                   </div>

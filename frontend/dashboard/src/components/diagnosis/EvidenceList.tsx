@@ -7,7 +7,7 @@ type EvidenceListProps = {
 
 export const EvidenceList = ({
   evidence,
-  fallbackMessage = "감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터 동기화 후 다시 확인해 주세요.",
+  fallbackMessage = "감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터가 들어오면 다시 확인해 주세요.",
 }: EvidenceListProps) => {
   if (evidence.length === 0) {
     return (
@@ -20,7 +20,10 @@ export const EvidenceList = ({
   return (
     <div className="space-y-3">
       {evidence.map((item) => (
-        <div key={item.id} className="rounded-[22px] border border-white/8 bg-white/[0.03] p-4">
+        <div
+          key={item.id}
+          className="rounded-[22px] border border-white/8 bg-white/[0.03] p-4"
+        >
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm text-zinc-100">{item.label}</p>
@@ -28,7 +31,9 @@ export const EvidenceList = ({
             </div>
             <div className="text-right">
               <p className="text-sm text-amber-100">{item.value}</p>
-              {item.normalRange ? <p className="mt-1 text-xs text-zinc-500">{item.normalRange}</p> : null}
+              {item.normalRange ? (
+                <p className="mt-1 text-xs text-zinc-500">{item.normalRange}</p>
+              ) : null}
             </div>
           </div>
         </div>

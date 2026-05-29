@@ -4,6 +4,7 @@ import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
 import java.util.ArrayList;
@@ -26,13 +27,13 @@ public class StubDiagnosisClient implements DiagnosisClient {
     private static final String INTAKE_KEY = "IntakeAirTemperature(\u00B0C)";
 
     @Override
-    public DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
+    public DiagnosisEvaluation evaluateDiagnosis(AiDiagnosisRequest request) {
         boolean exhaust = EXHAUST.equalsIgnoreCase(request.scenarioId());
         boolean cooling = COOLING.equalsIgnoreCase(request.scenarioId());
         boolean watch = exhaust || cooling;
         AiDiagnosisSample latestSample = request.samples().isEmpty() ? null : request.samples().get(request.samples().size() - 1);
 
-        return new DiagnosisResult(
+        DiagnosisResult diagnosisResult = new DiagnosisResult(
                 request.vehicleId(),
                 request.timestamp().toInstant(),
                 watch ? VehicleStatus.WATCH : VehicleStatus.NORMAL,
@@ -46,6 +47,8 @@ public class StubDiagnosisClient implements DiagnosisClient {
                 watch ? 0.78 : 0.97,
                 latestSample == null || !watch ? List.of() : buildEvidence(latestSample, exhaust)
         );
+
+        return DiagnosisEvaluation.fromResult(diagnosisResult);
     }
 
     private List<EvidenceItem> buildEvidence(AiDiagnosisSample sample, boolean exhaustScenario) {

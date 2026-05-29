@@ -41,6 +41,7 @@ class PythonProcessDiagnosisClientTest {
                 "missing-ai-package",
                 "missing-model.pth",
                 1,
+                1,
                 0.075
         );
     }

@@ -8,6 +8,8 @@ export type LightTelemetry = {
 
 export type VehicleStatus = "NORMAL" | "WATCH";
 
+export type ConnectionStatus = "idle" | "connecting" | "connected" | "error";
+
 export type DashboardScreen =
   | "MAIN_DASHBOARD"
   | "DIAGNOSIS_HISTORY"

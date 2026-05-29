@@ -1,6 +1,7 @@
 package com.savecar.backend.diagnosis.client;
 
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -21,7 +22,7 @@ public class WebClientDiagnosisClient implements DiagnosisClient {
     }
 
     @Override
-    public DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
+    public DiagnosisEvaluation evaluateDiagnosis(AiDiagnosisRequest request) {
         throw new UnsupportedOperationException("AI diagnosis client skeleton is not implemented yet.");
     }
 }

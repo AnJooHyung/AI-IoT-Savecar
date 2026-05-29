@@ -38,8 +38,12 @@ export const ResultGuideScreen = ({
       {diagnosis.status === "NORMAL" ? (
         <GlassPanel className="space-y-6">
           <div>
-            <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">상세 안내</p>
-            <h3 className="mt-2 font-display text-2xl text-zinc-50">정상 상태 확인</h3>
+            <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
+              상세 안내
+            </p>
+            <h3 className="mt-2 font-display text-2xl text-zinc-50">
+              정상 상태 확인
+            </h3>
           </div>
           <div className="rounded-[24px] border border-emerald-100/10 bg-emerald-100/[0.05] p-5">
             <p className="text-base leading-7 text-zinc-200">
@@ -54,13 +58,20 @@ export const ResultGuideScreen = ({
       ) : (
         <GlassPanel className="space-y-6">
           <div>
-            <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">이상 근거</p>
-            <h3 className="mt-2 font-display text-2xl text-zinc-50">판단에 반영된 주요 신호</h3>
+            <p className="text-xs uppercase tracking-[0.32em] text-zinc-500">
+              이상 근거
+            </p>
+            <h3 className="mt-2 font-display text-2xl text-zinc-50">
+              진단에 반영된 주요 신호
+            </h3>
           </div>
           <EvidenceChips tags={diagnosis.solution.evidenceTags} />
           <div className="space-y-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-5">
             {diagnosis.evidence.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-4 text-sm">
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-4 text-sm"
+              >
                 <span className="text-zinc-200">{item.label}</span>
                 <span className="text-amber-100">{item.value}</span>
               </div>

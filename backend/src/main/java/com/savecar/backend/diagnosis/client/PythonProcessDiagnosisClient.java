@@ -7,6 +7,7 @@ import com.savecar.backend.common.VehicleStatus;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.CauseCandidate;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import com.savecar.backend.diagnosis.dto.EvidenceItem;
 import jakarta.annotation.PostConstruct;
@@ -117,12 +118,12 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
     }
 
     @Override
-    public DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
+    public DiagnosisEvaluation evaluateDiagnosis(AiDiagnosisRequest request) {
         if (request.samples().isEmpty()) {
-            return normalResult(request, List.of());
+            return DiagnosisEvaluation.fromResult(normalResult(request, List.of()));
         }
         if (request.samples().stream().map(AiDiagnosisSample::modelFeatures).anyMatch(features -> features == null || features.isEmpty())) {
-            return normalResult(request, List.of());
+            return DiagnosisEvaluation.fromResult(normalResult(request, List.of()));
         }
 
         PythonPrediction prediction;
@@ -130,7 +131,7 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
             prediction = invokePredictor(request.samples().stream().map(AiDiagnosisSample::modelFeatures).toList());
         } catch (IllegalStateException e) {
             logger.warn("Local AI model unavailable. Falling back to scenario-based diagnosis. scenarioId={}", request.scenarioId(), e);
-            return fallbackResult(request);
+            return DiagnosisEvaluation.fromResult(fallbackResult(request));
         }
         NormalizedPrediction normalized = NormalizedPrediction.from(prediction);
         double anomalyRatio = prediction.windowError() / safeThreshold(prediction.windowThreshold());
@@ -139,7 +140,12 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
                 || !normalized.problemFeatures().isEmpty();
 
         if (!anomalyTriggered) {
-            return normalResult(request, buildAiEvidence(normalized, 3));
+            return new DiagnosisEvaluation(
+                    normalResult(request, buildAiEvidence(normalized, 3)),
+                    List.copyOf(prediction.problemFeatures()),
+                    Map.copyOf(prediction.featureErrors()),
+                    Map.copyOf(prediction.featureThresholds())
+            );
         }
 
         double exhaustScore = scoreExhaust(normalized);
@@ -150,26 +156,36 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
                 : new ScenarioScore(SCENARIO_COOLING, coolingScore);
 
         if (topScenario.score() < WATCH_THRESHOLD) {
-            return normalResult(request, buildAiEvidence(normalized, 3));
+            return new DiagnosisEvaluation(
+                    normalResult(request, buildAiEvidence(normalized, 3)),
+                    List.copyOf(prediction.problemFeatures()),
+                    Map.copyOf(prediction.featureErrors()),
+                    Map.copyOf(prediction.featureThresholds())
+            );
         }
 
         double anomalyScore = clamp(Math.max(anomalyRatio, topScenario.score()), 0.50, 0.99);
         double thresholdExcess = Math.max(0.0, prediction.windowError() - prediction.windowThreshold());
         String scenarioCode = toCauseCode(topScenario.scenario());
 
-        return new DiagnosisResult(
-                request.vehicleId(),
-                request.timestamp().toInstant(),
-                VehicleStatus.WATCH,
-                anomalyScore,
-                thresholdExcess,
-                List.of(new CauseCandidate(
-                        scenarioCode,
-                        localizeScenario(topScenario.scenario()),
-                        clamp(topScenario.score(), 0.0, 1.0)
-                )),
-                clamp(0.70 + topScenario.score() * 0.25, 0.70, 0.98),
-                buildScenarioEvidence(topScenario.scenario(), normalized)
+        return new DiagnosisEvaluation(
+                new DiagnosisResult(
+                        request.vehicleId(),
+                        request.timestamp().toInstant(),
+                        VehicleStatus.WATCH,
+                        anomalyScore,
+                        thresholdExcess,
+                        List.of(new CauseCandidate(
+                                scenarioCode,
+                                localizeScenario(topScenario.scenario()),
+                                clamp(topScenario.score(), 0.0, 1.0)
+                        )),
+                        clamp(0.70 + topScenario.score() * 0.25, 0.70, 0.98),
+                        buildScenarioEvidence(topScenario.scenario(), normalized)
+                ),
+                List.copyOf(prediction.problemFeatures()),
+                Map.copyOf(prediction.featureErrors()),
+                Map.copyOf(prediction.featureThresholds())
         );
     }
 

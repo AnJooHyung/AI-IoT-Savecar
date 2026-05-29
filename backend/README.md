@@ -105,9 +105,28 @@ Simulator endpoint used for pinned/manual reuse:
 
 ## GPT Policy
 - GPT is not used for automatic WATCH alerts
-- GPT is called only for manual detailed diagnosis in `P` after final backend status is `WATCH`
+- GPT is called only for `P`-state detailed diagnosis sessions started from an unreviewed `WATCH` history item
 - GPT raw text is never forwarded directly
 - dashboard receives only structured `WatchGuidance`
+
+## P Detailed Diagnosis Session
+When the dashboard opens an unreviewed `WATCH` item in `P`, backend can start a detailed diagnosis session.
+
+Session flow:
+1. backend loads the stored AI diagnosis context for the existing `diagnosisId`
+2. backend computes initial ECU candidate probabilities and scenario probabilities
+3. GPT is called once to generate `3-5` questions and answer-based ECU deltas
+4. each answer updates ECU probabilities first, then backend recalculates scenario probabilities
+5. after the last question, GPT is called once more to generate the final summary, recommended actions, and estimated cost
+6. only after completion is the original history item marked `reviewed=true`
+
+Important rules:
+- AI candidate analysis is ECU-centric, not scenario-centric
+- backend owns all score/probability calculation and session state
+- GPT never decides `NORMAL/WATCH`
+- GPT never updates frontend directly
+- detailed diagnosis enriches the existing `diagnosisId`; it does not create a new history item
+- when `savecar.gpt.mode=remote`, set `savecar.gpt.api-key` or `OPENAI_API_KEY`
 
 ## Main REST / WebSocket Endpoints
 
@@ -120,6 +139,9 @@ Simulator endpoint used for pinned/manual reuse:
 - `GET /api/diagnoses/{diagnosisId}`
 - `POST /api/diagnoses/{diagnosisId}/review`
 - `GET /api/diagnoses/pending-count`
+- `POST /api/diagnoses/{diagnosisId}/detail/start`
+- `POST /api/diagnoses/{diagnosisId}/detail/answer`
+- `GET /api/diagnoses/{diagnosisId}/detail`
 
 ### WebSocket
 - `/topic/telemetry/light`

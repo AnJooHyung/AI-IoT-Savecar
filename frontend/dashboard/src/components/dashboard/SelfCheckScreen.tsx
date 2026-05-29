@@ -1,7 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import type { ChecklistAnswer, DiagnosisRecordDetail } from "../../types/diagnosis";
+import type {
+  ChecklistAnswer,
+  DiagnosisRecordDetail,
+} from "../../types/diagnosis";
 import { CauseRanking } from "../diagnosis/CauseRanking";
 import { EvidenceList } from "../diagnosis/EvidenceList";
 import { SelfCheckCard } from "../diagnosis/SelfCheckCard";
@@ -22,8 +25,7 @@ export const SelfCheckScreen = ({
     diagnosis.checklist[currentQuestionIndex] ??
     diagnosis.checklist[0] ?? {
       id: "fallback-check",
-      question:
-        "상세 점검 질문을 불러오는 중입니다. 잠시 후 다시 확인해 주세요.",
+      question: "상세 점검 질문을 불러오는 중입니다. 잠시 후 다시 확인해 주세요.",
     };
   const [activeInsight, setActiveInsight] = useState<"evidence" | "causes">(
     "evidence",
@@ -51,10 +53,16 @@ export const SelfCheckScreen = ({
             <button
               type="button"
               aria-label={showingEvidence ? "원인 후보 보기" : "감지 근거 보기"}
-              onClick={() => setActiveInsight(showingEvidence ? "causes" : "evidence")}
+              onClick={() =>
+                setActiveInsight(showingEvidence ? "causes" : "evidence")
+              }
               className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-zinc-200 transition hover:bg-white/[0.08]"
             >
-              {showingEvidence ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+              {showingEvidence ? (
+                <ChevronRight size={18} />
+              ) : (
+                <ChevronLeft size={18} />
+              )}
             </button>
           </div>
 

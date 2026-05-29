@@ -2,8 +2,11 @@ package com.savecar.backend.diagnosis;
 
 import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
-import com.savecar.backend.gpt.GptEnrichmentService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
+import com.savecar.backend.diagnosis.detail.DetailedDiagnosisFeatureCatalog;
+import com.savecar.backend.diagnosis.detail.DetailedDiagnosisScoreCalculator;
+import com.savecar.backend.diagnosis.detail.DiagnosisContext;
+import com.savecar.backend.diagnosis.detail.DiagnosisContextService;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
 import com.savecar.backend.simulator.dto.EcuWindowRequest;
@@ -24,9 +27,12 @@ import com.savecar.backend.diagnosis.client.DiagnosisClient;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.AiDrivingState;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +43,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Coordinates simulator Track B ingestion, AI diagnosis invocation, WATCH-only GPT enrichment,
+ * Coordinates simulator Track B ingestion, AI diagnosis invocation,
  * and dashboard publishing. Track B diagnosis always flows through the active {@link DiagnosisClient}.
  */
 @Service
@@ -46,13 +52,14 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private static final String MANUAL_DIAGNOSIS_REJECTED_MESSAGE = "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다.";
 
     private final DiagnosisClient diagnosisClient;
-    private final GptEnrichmentService gptEnrichmentService;
     private final DashboardPushService dashboardPushService;
     private final SimulatorSnapshotMapper simulatorSnapshotMapper;
     private final DashboardDiagnosisMapper dashboardDiagnosisMapper;
     private final DashboardCompatibilityMapper dashboardCompatibilityMapper;
     private final SimulatorClient simulatorClient;
     private final DiagnosisHistoryService diagnosisHistoryService;
+    private final DiagnosisContextService diagnosisContextService;
+    private final DetailedDiagnosisScoreCalculator detailedDiagnosisScoreCalculator;
     private final TaskScheduler taskScheduler;
     private final Executor autoDiagnosisExecutor;
     private final long manualWindowSeconds;
@@ -60,26 +67,28 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     public DefaultDiagnosisOrchestrationService(
             DiagnosisClient diagnosisClient,
-            GptEnrichmentService gptEnrichmentService,
             DashboardPushService dashboardPushService,
             SimulatorSnapshotMapper simulatorSnapshotMapper,
             DashboardDiagnosisMapper dashboardDiagnosisMapper,
             DashboardCompatibilityMapper dashboardCompatibilityMapper,
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
+            DiagnosisContextService diagnosisContextService,
+            DetailedDiagnosisScoreCalculator detailedDiagnosisScoreCalculator,
             TaskScheduler taskScheduler,
             @Qualifier("autoDiagnosisExecutor") Executor autoDiagnosisExecutor,
             @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
             @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
         this.diagnosisClient = diagnosisClient;
-        this.gptEnrichmentService = gptEnrichmentService;
         this.dashboardPushService = dashboardPushService;
         this.simulatorSnapshotMapper = simulatorSnapshotMapper;
         this.dashboardDiagnosisMapper = dashboardDiagnosisMapper;
         this.dashboardCompatibilityMapper = dashboardCompatibilityMapper;
         this.simulatorClient = simulatorClient;
         this.diagnosisHistoryService = diagnosisHistoryService;
+        this.diagnosisContextService = diagnosisContextService;
+        this.detailedDiagnosisScoreCalculator = detailedDiagnosisScoreCalculator;
         this.taskScheduler = taskScheduler;
         this.autoDiagnosisExecutor = autoDiagnosisExecutor;
         this.manualWindowSeconds = manualWindowSeconds;
@@ -98,16 +107,18 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     private void runAutoSnapshotDiagnosis(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisResult diagnosisResult = evaluation.diagnosisResult();
         LightTelemetryMessage telemetry = toTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
+        publishDiagnosis(telemetry, aiDiagnosisRequest, evaluation, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
     }
 
     private void runAutoEcuWindowDiagnosis(EcuWindowRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisResult diagnosisResult = evaluation.diagnosisResult();
         LightTelemetryMessage telemetry = buildWindowTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
+        publishDiagnosis(telemetry, aiDiagnosisRequest, evaluation, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
     }
 
     @Override
@@ -171,19 +182,18 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         }
 
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(diagnosisWindow);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = shouldRequestManualGuidance(context, diagnosisResult)
-                ? gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest)
-                : Optional.empty();
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisResult diagnosisResult = evaluation.diagnosisResult();
         LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
-    }
-
-    private boolean shouldRequestManualGuidance(
-            ManualDiagnosisJobContext context,
-            DiagnosisResult diagnosisResult
-    ) {
-        return "P".equals(context.requestedGear()) && diagnosisResult.status() == VehicleStatus.WATCH;
+        publishDiagnosis(
+                telemetry,
+                aiDiagnosisRequest,
+                evaluation,
+                diagnosisResult,
+                Optional.empty(),
+                DiagnosisTriggerType.MANUAL,
+                context.jobId()
+        );
     }
 
     private Optional<EcuWindowRequest> validatePinnedWindow(
@@ -253,6 +263,8 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     private DashboardDiagnosisMessage publishDiagnosis(
             LightTelemetryMessage telemetry,
+            AiDiagnosisRequest aiDiagnosisRequest,
+            DiagnosisEvaluation diagnosisEvaluation,
             DiagnosisResult diagnosisResult,
             Optional<WatchGuidance> watchGuidance,
             DiagnosisTriggerType triggerType,
@@ -272,6 +284,11 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 context
         );
         diagnosisHistoryService.save(diagnosisResult.vehicleId(), diagnosisMessage);
+        diagnosisContextService.save(buildDiagnosisContext(
+                diagnosisMessage.diagnosisId(),
+                aiDiagnosisRequest,
+                diagnosisEvaluation
+        ));
 
         dashboardPushService.pushLightTelemetry(telemetry);
         dashboardPushService.pushDiagnosis(diagnosisMessage);
@@ -279,6 +296,66 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 dashboardCompatibilityMapper.toCompatibilityMessage(telemetry, diagnosisResult, watchGuidance)
         );
         return diagnosisMessage;
+    }
+
+    private DiagnosisContext buildDiagnosisContext(
+            String diagnosisId,
+            AiDiagnosisRequest aiDiagnosisRequest,
+            DiagnosisEvaluation diagnosisEvaluation
+    ) {
+        Map<String, Double> initialEcuScores = detailedDiagnosisScoreCalculator.buildInitialEcuScores(diagnosisEvaluation);
+        Map<String, Double> ecuProbabilities = detailedDiagnosisScoreCalculator.normalizeEcuProbabilities(initialEcuScores);
+        Map<String, Double> scenarioScores = detailedDiagnosisScoreCalculator.calculateScenarioScores(ecuProbabilities);
+
+        return new DiagnosisContext(
+                diagnosisId,
+                diagnosisEvaluation.diagnosisResult().vehicleId(),
+                diagnosisEvaluation.diagnosisResult().timestamp(),
+                diagnosisEvaluation.diagnosisResult().status(),
+                toStoredProblemFeatures(diagnosisEvaluation.problemFeatures()),
+                toStoredFeatureMap(diagnosisEvaluation.featureErrors()),
+                toStoredFeatureMap(diagnosisEvaluation.featureThresholds()),
+                initialEcuScores,
+                scenarioScores,
+                diagnosisEvaluation.diagnosisResult().evidence(),
+                aiDiagnosisRequest.samples().stream()
+                        .map(AiDiagnosisSample::modelFeatures)
+                        .map(this::sanitizeModelFeatures)
+                        .toList()
+        );
+    }
+
+    private List<String> toStoredProblemFeatures(List<String> rawFeatures) {
+        return rawFeatures.stream()
+                .map(DetailedDiagnosisFeatureCatalog::toCode)
+                .filter(code -> code != null && !code.isBlank())
+                .distinct()
+                .toList();
+    }
+
+    private Map<String, Double> toStoredFeatureMap(Map<String, Double> rawFeatures) {
+        Map<String, Double> mapped = new LinkedHashMap<>();
+        rawFeatures.forEach((key, value) -> {
+            String code = DetailedDiagnosisFeatureCatalog.toCode(key);
+            if (code != null && value != null) {
+                mapped.merge(code, value, Math::max);
+            }
+        });
+        return Map.copyOf(mapped);
+    }
+
+    private Map<String, Double> sanitizeModelFeatures(Map<String, Double> rawFeatures) {
+        if (rawFeatures == null || rawFeatures.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, Double> sanitized = new LinkedHashMap<>();
+        rawFeatures.forEach((key, value) -> {
+            if (key != null && value != null) {
+                sanitized.put(key, value);
+            }
+        });
+        return Map.copyOf(sanitized);
     }
 
     private AiDiagnosisRequest toAiDiagnosisRequest(EcuWindowRequest request) {

@@ -34,7 +34,9 @@ export const WatchAlertScreen = ({
             <p className="text-xs uppercase tracking-[0.32em] text-amber-100/70">
               Watch Detection
             </p>
-            <h2 className="mt-3 font-display text-3xl text-amber-50">WATCH 이상 감지</h2>
+            <h2 className="mt-3 font-display text-3xl text-amber-50">
+              WATCH 이상 감지
+            </h2>
           </div>
           <div className="space-y-3 rounded-[24px] border border-amber-100/10 bg-black/10 p-5">
             <p className="text-2xl text-amber-100">
@@ -46,23 +48,22 @@ export const WatchAlertScreen = ({
         <div className="space-y-3">
           <p className="text-sm text-amber-50/85">
             {canStartSelfCheck
-              ? "정차 상태에서 상세 점검을 시작할 수 있습니다."
-              : "안전을 위해 P 기어에서만 상세 점검이 가능합니다."}
+              ? "P 상태에서 상세 진단을 시작할 수 있습니다."
+              : "안전을 위해 P 기어에서만 상세 진단이 가능합니다."}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <ActionButton variant="ghost" onClick={onDismiss}>
-              나중에
+              닫기
             </ActionButton>
             <ActionButton
               disabled={!canStartSelfCheck}
               onClick={() => {
-                if (!canStartSelfCheck) {
-                  return;
+                if (canStartSelfCheck) {
+                  onProceed();
                 }
-                onProceed();
               }}
             >
-              상세 점검
+              상세 진단
             </ActionButton>
           </div>
         </div>

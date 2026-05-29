@@ -45,5 +45,6 @@ savecar:
   gpt:
     mode: ${SAVECAR_GPT_MODE:stub}
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
+    api-key: ${GPT_API_KEY:${OPENAI_API_KEY:}}
     model: ${GPT_API_MODEL:gpt-5-mini}
     schema-version: ${GPT_RESPONSE_SCHEMA_VERSION:v1}
