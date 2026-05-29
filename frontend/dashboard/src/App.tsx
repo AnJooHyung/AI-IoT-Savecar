@@ -1,5 +1,5 @@
-import { AnimatePresence, motion, type Transition } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, type Transition } from "framer-motion";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   answerDetailedDiagnosisQuestion,
   ensureDetailedDiagnosisSession,
@@ -8,7 +8,6 @@ import {
   fetchPendingDiagnosisCount,
   markDiagnosisReviewed,
   startManualDiagnosis,
-<<<<<<< HEAD
   syncDiagnosisRecord,
 } from "./api/diagnosisClient";
 import { initializeWebsocketClient } from "./api/websocketClient";
@@ -24,26 +23,6 @@ import { IviFrame } from "./components/layout/IviFrame";
 import { useDashboardStore } from "./store/dashboardStore";
 import type { ChecklistAnswer, DiagnosisRecordSummary } from "./types/diagnosis";
 import type { ConnectionStatus } from "./types/telemetry";
-=======
-} from './api/diagnosisClient';
-import { initializeWebsocketClient } from './api/websocketClient';
-import { ConnectionErrorPanel } from './components/common/ConnectionErrorPanel';
-import { LoadingOverlay } from './components/common/LoadingOverlay';
-import { CheckCompleteScreen } from './components/dashboard/CheckCompleteScreen';
-import { DiagnosisHistoryScreen } from './components/dashboard/DiagnosisHistoryScreen';
-import { MainDashboardScreen } from './components/dashboard/MainDashboardScreen';
-import { ResultGuideScreen } from './components/dashboard/ResultGuideScreen';
-import { SelfCheckScreen } from './components/dashboard/SelfCheckScreen';
-import { WatchAlertScreen } from './components/dashboard/WatchAlertScreen';
-import { HeaderBar } from './components/layout/HeaderBar';
-import { IviFrame } from './components/layout/IviFrame';
-import { useDashboardStore } from './store/dashboardStore';
-import type {
-  ChecklistAnswer,
-  DiagnosisRecordSummary,
-} from './types/diagnosis';
-import type { ConnectionStatus } from './types/telemetry';
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
 const screenMotion: {
   initial: { opacity: number; y: number };
@@ -54,34 +33,15 @@ const screenMotion: {
   initial: { opacity: 0, y: 18 },
   animate: { opacity: 1, y: 0 },
   exit: { opacity: 0, y: -16 },
-  transition: { duration: 0.35, ease: 'easeOut' },
+  transition: { duration: 0.35, ease: "easeOut" },
 };
 
-<<<<<<< HEAD
 function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [requestLoading, setRequestLoading] = useState(false);
-=======
-const getErrorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : fallback;
-
-function App() {
-  const [notice, setNotice] = useState<string | null>(null);
-  const [connectionStatus, setConnectionStatus] =
-    useState<ConnectionStatus>('idle');
-  const [globalLoading, setGlobalLoading] = useState<GlobalLoadingState | null>(
-    {
-      message: '서버 연결 준비 중입니다.',
-    },
-  );
-  const [bootError, setBootError] = useState<BootErrorState | null>(null);
-  const [retrySeed, setRetrySeed] = useState(0);
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
   const {
     vehicleStatus,
     screen,
@@ -91,7 +51,6 @@ function App() {
     diagnosisHistory,
     selectedHistoryDiagnosisId,
     selectedHistoryDiagnosis,
-    detailSessionId,
     pendingCount,
     currentQuestionIndex,
     historyLoading,
@@ -143,7 +102,6 @@ function App() {
     await refreshPendingCount();
   };
 
-<<<<<<< HEAD
   const prepareDetailedDiagnosisSession = async (diagnosisId: string) => {
     const session = await ensureDetailedDiagnosisSession(diagnosisId);
     setDetailSessionId(session.sessionId);
@@ -200,36 +158,21 @@ function App() {
     if (
       manualDiagnosis.status === "starting" ||
       manualDiagnosis.status === "collecting"
-=======
-  const handleRequestManualDiagnosis = async () => {
-    if (
-      manualDiagnosis.status === 'starting' ||
-      manualDiagnosis.status === 'collecting'
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     ) {
       return;
     }
 
-<<<<<<< HEAD
-=======
-    showLoading('진단 요청을 전송하는 중입니다.');
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     startManualDiagnosisRequest();
     setRequestLoading(true);
 
     try {
       const job = await startManualDiagnosis();
       markManualDiagnosisCollecting(job.jobId);
-<<<<<<< HEAD
-=======
-      showLoading('진단 결과를 기다리는 중입니다.');
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
       const currentState = useDashboardStore.getState();
       const preloadedDiagnosis =
         currentState.activeDiagnosis?.jobId === job.jobId
           ? currentState.activeDiagnosis
-<<<<<<< HEAD
           : currentState.diagnosisHistory.find((item) => item.jobId === job.jobId) ??
             null;
 
@@ -237,23 +180,11 @@ function App() {
         completeManualDiagnosis();
         if (preloadedDiagnosis.status === "NORMAL") {
           setNotice("수동 진단 결과 차량 상태는 정상입니다.");
-=======
-          : (currentState.diagnosisHistory.find(
-              (item) => item.jobId === job.jobId,
-            ) ?? null);
-
-      if (preloadedDiagnosis) {
-        completeManualDiagnosis();
-        clearLoading();
-        if (preloadedDiagnosis.status === 'NORMAL') {
-          setNotice('수동 진단 결과 차량 상태는 정상입니다.');
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
         }
         window.setTimeout(() => clearManualDiagnosis(), 0);
       }
     } catch (error) {
       clearManualDiagnosis();
-<<<<<<< HEAD
       setNotice(
         error instanceof Error
           ? error.message
@@ -261,74 +192,12 @@ function App() {
       );
     } finally {
       setRequestLoading(false);
-=======
-      clearLoading();
-      setNotice(
-        getErrorMessage(error, '수동 진단 요청을 시작하지 못했습니다.'),
-      );
-    }
-  };
-
-  const prepareDetailedDiagnosisSession = async (diagnosisId: string) => {
-    const session = await ensureDetailedDiagnosisSession(diagnosisId);
-    setDetailSessionId(session.sessionId);
-
-    const detail = await fetchDiagnosisDetail(diagnosisId);
-    setSelectedHistoryDiagnosisId(diagnosisId);
-    setSelectedHistoryDiagnosis(detail);
-    setActiveDiagnosis(detail);
-    startSelfCheck();
-  };
-
-  const handleDetailedDiagnosisAnswer = async (
-    questionId: string,
-    answer: ChecklistAnswer,
-  ) => {
-    if (!activeDiagnosis) {
-      return;
-    }
-
-    let sessionId = detailSessionId;
-    if (!sessionId) {
-      const session = await ensureDetailedDiagnosisSession(
-        activeDiagnosis.diagnosisId,
-      );
-      sessionId = session.sessionId;
-      setDetailSessionId(sessionId);
-    }
-
-    const response = await answerDetailedDiagnosisQuestion(
-      activeDiagnosis.diagnosisId,
-      {
-        sessionId,
-        questionId,
-        answer,
-      },
-    );
-
-    const detail = await fetchDiagnosisDetail(activeDiagnosis.diagnosisId);
-    setActiveDiagnosis(detail);
-    if (selectedHistoryDiagnosisId === detail.diagnosisId) {
-      setSelectedHistoryDiagnosis(detail);
-    }
-
-    setDetailSessionId(response.sessionId);
-    answerQuestion(questionId, answer);
-
-    if (response.reviewed || detail.reviewed) {
-      markDiagnosisReviewedLocally(detail.diagnosisId);
-      await refreshPendingCount();
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     }
   };
 
   const openDiagnosisHistory = async () => {
     openHistory();
     setHistoryLoading(true);
-<<<<<<< HEAD
-=======
-    showLoading('진단 이력을 불러오는 중입니다.');
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
     try {
       const history = await fetchDiagnosisHistory();
@@ -344,9 +213,9 @@ function App() {
         history.find(
           (item) =>
             item.diagnosisId === selectedHistoryDiagnosisId &&
-            (item.reviewed || item.status !== 'WATCH'),
+            (item.reviewed || item.status !== "WATCH"),
         ) ??
-        history.find((item) => item.reviewed || item.status !== 'WATCH') ??
+        history.find((item) => item.reviewed || item.status !== "WATCH") ??
         null;
 
       if (!nextSelectedSummary) {
@@ -355,40 +224,26 @@ function App() {
         return;
       }
 
-      const detail = await fetchDiagnosisDetail(
-        nextSelectedSummary.diagnosisId,
-      );
+      const detail = await fetchDiagnosisDetail(nextSelectedSummary.diagnosisId);
       setSelectedHistoryDiagnosisId(nextSelectedSummary.diagnosisId);
       setSelectedHistoryDiagnosis(detail);
-      setDetailSessionId(null);
       await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
     } catch {
       setNotice("진단 내역을 불러오지 못했습니다.");
       setSelectedHistoryDiagnosis(null);
-<<<<<<< HEAD
-=======
-      setNotice(getErrorMessage(error, '진단 이력을 불러오지 못했습니다.'));
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     } finally {
       setHistoryLoading(false);
     }
   };
 
   const openHistoryDiagnosisDetail = async (item: DiagnosisRecordSummary) => {
-    if (item.status === 'WATCH' && !item.reviewed && telemetry.gear !== 'P') {
-      setNotice('주행을 멈추고 P 상태에서 다시 확인해 주세요.');
+    if (item.status === "WATCH" && !item.reviewed && telemetry.gear !== "P") {
+      setNotice("주행을 멈추고 P 상태에서 다시 확인해 주세요.");
       return;
     }
 
-<<<<<<< HEAD
     try {
       if (item.status === "WATCH" && !item.reviewed) {
-=======
-    showLoading('진단 상세 정보를 불러오는 중입니다.');
-
-    try {
-      if (item.status === 'WATCH' && !item.reviewed) {
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
         await prepareDetailedDiagnosisSession(item.diagnosisId);
         return;
       }
@@ -396,51 +251,27 @@ function App() {
       const detail = await fetchDiagnosisDetail(item.diagnosisId);
       setSelectedHistoryDiagnosisId(item.diagnosisId);
       setSelectedHistoryDiagnosis(detail);
-      setDetailSessionId(null);
       await reviewDiagnosisIfNeeded(detail.diagnosisId, detail.reviewed);
-<<<<<<< HEAD
     } catch {
       setNotice("진단 상세 정보를 불러오지 못했습니다.");
-=======
-    } catch (error) {
-      setNotice(
-        getErrorMessage(error, '진단 상세 정보를 불러오지 못했습니다.'),
-      );
-    } finally {
-      clearLoading();
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     }
   };
 
   const handleProceedToSelfCheck = async () => {
     const watchDiagnosis =
       pendingWatchDiagnosis ??
-      (activeDiagnosis?.status === 'WATCH' ? activeDiagnosis : null);
+      (activeDiagnosis?.status === "WATCH" ? activeDiagnosis : null);
 
     if (!watchDiagnosis) {
       return;
     }
 
-<<<<<<< HEAD
     if (telemetry.gear !== "P") {
       setNotice("상세 진단은 P 상태에서만 시작할 수 있습니다.");
       return;
     }
 
     await prepareDetailedDiagnosisSession(watchDiagnosis.diagnosisId);
-=======
-    showLoading('상세 점검 정보를 불러오는 중입니다.');
-
-    try {
-      await prepareDetailedDiagnosisSession(watchDiagnosis.diagnosisId);
-    } catch (error) {
-      setNotice(
-        getErrorMessage(error, '상세 점검 정보를 불러오지 못했습니다.'),
-      );
-    } finally {
-      clearLoading();
-    }
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
   };
 
   const handleShowResult = async () => {
@@ -455,15 +286,8 @@ function App() {
         activeDiagnosis.diagnosisId,
         activeDiagnosis.reviewed,
       );
-<<<<<<< HEAD
     } catch {
       setNotice("진단 확인 상태를 갱신하지 못했습니다.");
-=======
-    } catch (error) {
-      setNotice(
-        getErrorMessage(error, '진단 확인 상태를 갱신하지 못했습니다.'),
-      );
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     }
   };
 
@@ -493,7 +317,6 @@ function App() {
           return;
         }
 
-<<<<<<< HEAD
         syncDiagnosisRecord(diagnosis);
         receiveDiagnosis(diagnosis);
 
@@ -504,49 +327,6 @@ function App() {
         try {
           if (active) {
             await refreshPendingCount();
-=======
-      setConnectionStatus('error');
-      setBootError({
-        title: '백엔드 연결 준비에 실패했습니다.',
-        message,
-      });
-      clearLoading();
-    };
-
-    setBootError(null);
-    setConnectionStatus('connecting');
-    showLoading('서버 연결 준비 중입니다.');
-
-    refreshPendingCount()
-      .then(() => {
-        bootPendingResolved = true;
-        finishBootIfReady();
-      })
-      .catch((error) => {
-        failBoot(
-          getErrorMessage(error, '미확인 진단 건수를 불러오지 못했습니다.'),
-        );
-      });
-
-    let cleanup: () => void = () => undefined;
-
-    try {
-      cleanup = initializeWebsocketClient({
-        onTelemetry: updateTelemetry,
-        onDiagnosis: async (diagnosis) => {
-          const currentManualDiagnosis = manualDiagnosisRef.current;
-          const isManualResult = diagnosis.triggerType === 'MANUAL';
-          const matchesCurrentManualJob =
-            isManualResult &&
-            currentManualDiagnosis.status === 'collecting' &&
-            diagnosis.jobId === currentManualDiagnosis.jobId;
-
-          if (
-            currentManualDiagnosis.suppressAutoResults &&
-            diagnosis.triggerType === 'AUTO'
-          ) {
-            return;
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
           }
         } catch {
           if (active) {
@@ -554,23 +334,9 @@ function App() {
           }
         }
 
-<<<<<<< HEAD
         if (!active) {
           return;
         }
-=======
-          try {
-            if (active) {
-              await refreshPendingCount();
-            }
-          } catch (error) {
-            if (active) {
-              setNotice(
-                getErrorMessage(error, '진단 상태를 동기화하지 못했습니다.'),
-              );
-            }
-          }
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
         if (matchesCurrentManualJob) {
           if (diagnosis.status === "NORMAL") {
@@ -584,7 +350,6 @@ function App() {
           return;
         }
 
-<<<<<<< HEAD
         setConnectionStatus(status);
         if (status === "connected") {
           setConnectionError(null);
@@ -594,86 +359,25 @@ function App() {
         if (!active) {
           return;
         }
+
         setConnectionError(message);
       },
     });
-=======
-          if (matchesCurrentManualJob) {
-            if (diagnosis.status === 'NORMAL') {
-              setNotice('수동 진단 결과 차량 상태는 정상입니다.');
-            }
-            window.setTimeout(() => clearManualDiagnosis(), 0);
-          }
-        },
-        onConnectionStatusChange: (status) => {
-          if (!active) {
-            return;
-          }
-
-          setConnectionStatus(status);
-
-          if (status === 'connected') {
-            bootSocketResolved = true;
-            setBootError(null);
-            finishBootIfReady();
-            return;
-          }
-
-          if (status === 'error') {
-            bootSocketResolved = true;
-          }
-        },
-        onError: (message) => {
-          if (!active) {
-            return;
-          }
-
-          if (!bootPendingResolved || !bootSocketResolved) {
-            failBoot(message);
-            return;
-          }
-
-          setNotice(message);
-        },
-      });
-    } catch (error) {
-      failBoot(
-        getErrorMessage(error, '실시간 진단 서버를 초기화하지 못했습니다.'),
-      );
-    }
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
     return () => {
       active = false;
       cleanup();
     };
-<<<<<<< HEAD
   }, [clearManualDiagnosis, completeManualDiagnosis, receiveDiagnosis, updateTelemetry]);
-=======
-  }, [
-    clearManualDiagnosis,
-    completeManualDiagnosis,
-    receiveDiagnosis,
-    retrySeed,
-    updateTelemetry,
-  ]);
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
   useEffect(() => {
-    if (manualDiagnosis.status !== 'collecting') {
+    if (manualDiagnosis.status !== "collecting") {
       return undefined;
     }
 
     const timer = window.setTimeout(() => {
       clearManualDiagnosis();
-<<<<<<< HEAD
       setNotice("수동 진단 결과 수신이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.");
-=======
-      clearLoading();
-      setNotice(
-        '수동 진단 결과 수신이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.',
-      );
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
     }, 16000);
 
     return () => window.clearTimeout(timer);
@@ -691,19 +395,19 @@ function App() {
   const content = useMemo(() => {
     const watchAlertDiagnosis =
       pendingWatchDiagnosis ??
-      (activeDiagnosis?.status === 'WATCH' ? activeDiagnosis : null);
+      (activeDiagnosis?.status === "WATCH" ? activeDiagnosis : null);
 
     if (
       !activeDiagnosis &&
       !watchAlertDiagnosis &&
-      screen !== 'MAIN_DASHBOARD' &&
-      screen !== 'DIAGNOSIS_HISTORY'
+      screen !== "MAIN_DASHBOARD" &&
+      screen !== "DIAGNOSIS_HISTORY"
     ) {
       return null;
     }
 
     switch (screen) {
-      case 'DIAGNOSIS_HISTORY':
+      case "DIAGNOSIS_HISTORY":
         return (
           <DiagnosisHistoryScreen
             history={diagnosisHistory}
@@ -711,18 +415,13 @@ function App() {
             selectedDiagnosis={selectedHistoryDiagnosis}
             loading={historyLoading}
             onBack={closeHistory}
-<<<<<<< HEAD
             onSelectDiagnosis={(item) => {
               void openHistoryDiagnosisDetail(item);
             }}
             onReserve={() => setNotice("정비 예약 기능은 준비 중입니다.")}
-=======
-            onSelectDiagnosis={openHistoryDiagnosisDetail}
-            onReserve={() => setNotice('정비 예약 기능은 준비 중입니다.')}
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
           />
         );
-      case 'WATCH_ALERT':
+      case "WATCH_ALERT":
         return watchAlertDiagnosis ? (
           <WatchAlertScreen
             telemetry={telemetry}
@@ -730,66 +429,44 @@ function App() {
             diagnosis={watchAlertDiagnosis}
             onDismiss={dismissWatch}
             onProceed={() => {
-<<<<<<< HEAD
               void handleProceedToSelfCheck().catch(() => {
                 setNotice("상세 점검 정보를 불러오지 못했습니다.");
-=======
-              handleProceedToSelfCheck().catch(() => {
-                clearLoading();
-                setNotice('상세 점검 정보를 불러오지 못했습니다.');
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
               });
             }}
           />
         ) : null;
-      case 'AI_SELF_CHECK':
+      case "AI_SELF_CHECK":
         return activeDiagnosis ? (
           <SelfCheckScreen
             diagnosis={activeDiagnosis}
             currentQuestionIndex={currentQuestionIndex}
             onAnswer={(questionId, answer) => {
-<<<<<<< HEAD
               void handleDetailedDiagnosisAnswer(questionId, answer).catch(() => {
                 setNotice("질문 답변을 반영하지 못했습니다.");
               });
-=======
-              handleDetailedDiagnosisAnswer(questionId, answer).catch(
-                (error) => {
-                  setNotice(
-                    getErrorMessage(error, '답변을 처리하지 못했습니다.'),
-                  );
-                },
-              );
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
             }}
           />
         ) : null;
-      case 'CHECK_COMPLETE':
+      case "CHECK_COMPLETE":
         return activeDiagnosis ? (
           <CheckCompleteScreen
             diagnosis={activeDiagnosis}
-<<<<<<< HEAD
             onShowResult={() => {
               void handleShowResult();
             }}
-=======
-            onShowResult={handleShowResult}
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
           />
         ) : null;
-      case 'RESULT_GUIDE':
+      case "RESULT_GUIDE":
         return activeDiagnosis ? (
           <ResultGuideScreen
             diagnosis={activeDiagnosis}
             primaryActionLabel="대시보드로"
             onPrimaryAction={resetToMain}
             secondaryActionLabel="정비 예약"
-            onSecondaryAction={() =>
-              setNotice('정비 예약 기능은 준비 중입니다.')
-            }
+            onSecondaryAction={() => setNotice("정비 예약 기능은 준비 중입니다.")}
           />
         ) : null;
-      case 'MAIN_DASHBOARD':
+      case "MAIN_DASHBOARD":
       default: {
         const latestPendingDiagnosis =
           diagnosisHistory.find((item) => !item.reviewed) ??
@@ -818,27 +495,12 @@ function App() {
             diagnosis={latestPendingDiagnosis}
             pendingCount={pendingCount}
             manualDiagnosis={manualDiagnosis}
-<<<<<<< HEAD
             requestLoading={requestLoading}
             onRequestDiagnosis={() => {
               void handleRequestManualDiagnosis();
             }}
             onOpenHistory={() => {
               void openDiagnosisHistory();
-=======
-            requestLoading={manualDiagnosis.status === 'starting'}
-            onRequestDiagnosis={() => {
-              handleRequestManualDiagnosis().catch(() => {
-                clearLoading();
-                setNotice('수동 진단 요청을 처리하지 못했습니다.');
-              });
-            }}
-            onOpenHistory={() => {
-              openDiagnosisHistory().catch(() => {
-                clearLoading();
-                setNotice('진단 이력을 불러오지 못했습니다.');
-              });
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
             }}
           />
         );

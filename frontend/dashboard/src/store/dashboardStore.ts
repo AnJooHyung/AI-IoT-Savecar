@@ -347,13 +347,8 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
           pendingWatchDiagnosis: nextPendingWatchDiagnosis,
           diagnosisHistory: nextHistory,
           pendingCount: nextPendingCount,
-<<<<<<< HEAD
-          vehicleStatus: "NORMAL" as const,
-          issueSuppressions,
-=======
-          vehicleStatus: 'NORMAL' as const,
           issueSuppressions: [],
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
+          vehicleStatus: "NORMAL" as const,
         };
       }
 

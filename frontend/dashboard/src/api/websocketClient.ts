@@ -9,7 +9,7 @@ type ClientCallbacks = {
   onError?: (message: string) => void;
 };
 
-const parseTelemetry = (rawMessage: string): LightTelemetry => {
+const parseTelemetry = (rawMessage: string) => {
   const payload = JSON.parse(rawMessage) as Partial<LightTelemetry>;
 
   if (
@@ -48,17 +48,6 @@ const toBrokerUrl = (rawEndpoint: string) => {
   const path = rawEndpoint.startsWith("/") ? rawEndpoint : `/${rawEndpoint}`;
   return `${protocol}//${host}${path}`;
 };
-<<<<<<< HEAD
-=======
-
-export const triggerMockDiagnosis = () => {
-  // Mock mode is intentionally unused in the current integration.
-};
-
-export const scheduleMockManualDiagnosis = (_diagnosis: DiagnosisRecordDetail) => {
-  // Mock mode is intentionally unused in the current integration.
-};
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
 
 export const initializeWebsocketClient = ({
   onTelemetry,
@@ -66,15 +55,6 @@ export const initializeWebsocketClient = ({
   onConnectionStatusChange,
   onError,
 }: ClientCallbacks): (() => void) => {
-  const useMock = import.meta.env.VITE_USE_MOCK === "true";
-
-  if (useMock) {
-    onConnectionStatusChange?.("connected");
-    return () => {
-      onConnectionStatusChange?.("idle");
-    };
-  }
-
   onConnectionStatusChange?.("connecting");
 
   const endpoint = toBrokerUrl(
@@ -82,10 +62,7 @@ export const initializeWebsocketClient = ({
       import.meta.env.VITE_WS_URL ||
       `ws://${window.location.hostname || "127.0.0.1"}:8080/ws`,
   );
-<<<<<<< HEAD
 
-=======
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
   const subscriptions: StompSubscription[] = [];
   const client = new Client({
     brokerURL: endpoint,

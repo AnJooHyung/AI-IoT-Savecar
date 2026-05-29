@@ -95,13 +95,7 @@ export const MainDashboardScreen = ({
                   </div>
                   <div>
                     <p className="text-sm text-zinc-100">
-<<<<<<< HEAD
-                      {hasPending
-                        ? `미점검 이력 ${pendingCount}건`
-                        : "미점검 이력 없음"}
-=======
                       {hasPending ? `미점검 이력 ${pendingCount}건` : "미점검 이력 없음"}
->>>>>>> 49bf99d25c00e998b75cbb1ac18e73cf34c039d0
                     </p>
                     <p className="mt-1 text-xs text-zinc-500">
                       {hasPending && diagnosis
