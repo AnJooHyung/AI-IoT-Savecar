@@ -44,7 +44,7 @@ public class DashboardCompatibilityMapper {
                 .map(candidate -> new BackendCauseCandidateMessage(
                         candidate.code(),
                         candidate.label(),
-                        candidate.confidence()
+                        candidate.score()
                 ))
                 .toList();
     }

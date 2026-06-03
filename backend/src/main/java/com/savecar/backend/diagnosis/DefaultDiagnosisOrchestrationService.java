@@ -2,8 +2,12 @@ package com.savecar.backend.diagnosis;
 
 import com.savecar.backend.common.DiagnosisTriggerType;
 import com.savecar.backend.common.VehicleStatus;
-import com.savecar.backend.gpt.GptEnrichmentService;
+import com.savecar.backend.gpt.GptDiagnosisService;
 import com.savecar.backend.gpt.dto.WatchGuidance;
+import com.savecar.backend.diagnosis.detail.DetailedDiagnosisFeatureCatalog;
+import com.savecar.backend.diagnosis.detail.DetailedDiagnosisScoreCalculator;
+import com.savecar.backend.diagnosis.detail.DiagnosisContext;
+import com.savecar.backend.diagnosis.detail.DiagnosisContextService;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.simulator.client.SimulatorClient;
 import com.savecar.backend.simulator.dto.EcuWindowRequest;
@@ -24,9 +28,15 @@ import com.savecar.backend.diagnosis.client.DiagnosisClient;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.AiDiagnosisSample;
 import com.savecar.backend.diagnosis.dto.AiDrivingState;
+import com.savecar.backend.diagnosis.dto.CauseCandidate;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
+import com.savecar.backend.gpt.dto.GptRankedCause;
+import com.savecar.backend.gpt.dto.StructuredDiagnosisGptResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +47,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * Coordinates simulator Track B ingestion, AI diagnosis invocation, WATCH-only GPT enrichment,
+ * Coordinates simulator Track B ingestion, AI diagnosis invocation,
  * and dashboard publishing. Track B diagnosis always flows through the active {@link DiagnosisClient}.
  */
 @Service
@@ -46,13 +56,15 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
     private static final String MANUAL_DIAGNOSIS_REJECTED_MESSAGE = "최근 유효한 주행 10초 데이터가 없어 수동 진단을 시작할 수 없습니다.";
 
     private final DiagnosisClient diagnosisClient;
-    private final GptEnrichmentService gptEnrichmentService;
     private final DashboardPushService dashboardPushService;
     private final SimulatorSnapshotMapper simulatorSnapshotMapper;
     private final DashboardDiagnosisMapper dashboardDiagnosisMapper;
     private final DashboardCompatibilityMapper dashboardCompatibilityMapper;
     private final SimulatorClient simulatorClient;
     private final DiagnosisHistoryService diagnosisHistoryService;
+    private final DiagnosisContextService diagnosisContextService;
+    private final DetailedDiagnosisScoreCalculator detailedDiagnosisScoreCalculator;
+    private final GptDiagnosisService gptDiagnosisService;
     private final TaskScheduler taskScheduler;
     private final Executor autoDiagnosisExecutor;
     private final long manualWindowSeconds;
@@ -60,26 +72,30 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     public DefaultDiagnosisOrchestrationService(
             DiagnosisClient diagnosisClient,
-            GptEnrichmentService gptEnrichmentService,
             DashboardPushService dashboardPushService,
             SimulatorSnapshotMapper simulatorSnapshotMapper,
             DashboardDiagnosisMapper dashboardDiagnosisMapper,
             DashboardCompatibilityMapper dashboardCompatibilityMapper,
             SimulatorClient simulatorClient,
             DiagnosisHistoryService diagnosisHistoryService,
+            DiagnosisContextService diagnosisContextService,
+            DetailedDiagnosisScoreCalculator detailedDiagnosisScoreCalculator,
+            GptDiagnosisService gptDiagnosisService,
             TaskScheduler taskScheduler,
             @Qualifier("autoDiagnosisExecutor") Executor autoDiagnosisExecutor,
             @Value("${savecar.diagnosis.manual-window-seconds:10}") long manualWindowSeconds,
             @Value("${savecar.diagnosis.manual-pinned-window-max-age-seconds:30}") long manualPinnedWindowMaxAgeSeconds
     ) {
         this.diagnosisClient = diagnosisClient;
-        this.gptEnrichmentService = gptEnrichmentService;
         this.dashboardPushService = dashboardPushService;
         this.simulatorSnapshotMapper = simulatorSnapshotMapper;
         this.dashboardDiagnosisMapper = dashboardDiagnosisMapper;
         this.dashboardCompatibilityMapper = dashboardCompatibilityMapper;
         this.simulatorClient = simulatorClient;
         this.diagnosisHistoryService = diagnosisHistoryService;
+        this.diagnosisContextService = diagnosisContextService;
+        this.detailedDiagnosisScoreCalculator = detailedDiagnosisScoreCalculator;
+        this.gptDiagnosisService = gptDiagnosisService;
         this.taskScheduler = taskScheduler;
         this.autoDiagnosisExecutor = autoDiagnosisExecutor;
         this.manualWindowSeconds = manualWindowSeconds;
@@ -98,16 +114,34 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
 
     private void runAutoSnapshotDiagnosis(SimulatorSnapshotRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = simulatorSnapshotMapper.toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisBundle diagnosisBundle = enrichAutoDiagnosisIfNeeded(aiDiagnosisRequest, evaluation);
         LightTelemetryMessage telemetry = toTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
+        publishDiagnosis(
+                telemetry,
+                aiDiagnosisRequest,
+                evaluation,
+                diagnosisBundle.diagnosisResult(),
+                diagnosisBundle.watchGuidance(),
+                DiagnosisTriggerType.AUTO,
+                null
+        );
     }
 
     private void runAutoEcuWindowDiagnosis(EcuWindowRequest request) {
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(request);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisBundle diagnosisBundle = enrichAutoDiagnosisIfNeeded(aiDiagnosisRequest, evaluation);
         LightTelemetryMessage telemetry = buildWindowTelemetry(request);
-        publishDiagnosis(telemetry, diagnosisResult, Optional.empty(), DiagnosisTriggerType.AUTO, null);
+        publishDiagnosis(
+                telemetry,
+                aiDiagnosisRequest,
+                evaluation,
+                diagnosisBundle.diagnosisResult(),
+                diagnosisBundle.watchGuidance(),
+                DiagnosisTriggerType.AUTO,
+                null
+        );
     }
 
     @Override
@@ -171,19 +205,18 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         }
 
         AiDiagnosisRequest aiDiagnosisRequest = toAiDiagnosisRequest(diagnosisWindow);
-        DiagnosisResult diagnosisResult = diagnosisClient.requestDiagnosis(aiDiagnosisRequest);
-        Optional<WatchGuidance> watchGuidance = shouldRequestManualGuidance(context, diagnosisResult)
-                ? gptEnrichmentService.enrichIfWatch(diagnosisResult, aiDiagnosisRequest)
-                : Optional.empty();
+        DiagnosisEvaluation evaluation = diagnosisClient.evaluateDiagnosis(aiDiagnosisRequest);
+        DiagnosisResult diagnosisResult = evaluation.diagnosisResult();
         LightTelemetryMessage telemetry = buildManualTelemetry(diagnosisWindow, context.requestedGear());
-        publishDiagnosis(telemetry, diagnosisResult, watchGuidance, DiagnosisTriggerType.MANUAL, context.jobId());
-    }
-
-    private boolean shouldRequestManualGuidance(
-            ManualDiagnosisJobContext context,
-            DiagnosisResult diagnosisResult
-    ) {
-        return "P".equals(context.requestedGear()) && diagnosisResult.status() == VehicleStatus.WATCH;
+        publishDiagnosis(
+                telemetry,
+                aiDiagnosisRequest,
+                evaluation,
+                diagnosisResult,
+                Optional.empty(),
+                DiagnosisTriggerType.MANUAL,
+                context.jobId()
+        );
     }
 
     private Optional<EcuWindowRequest> validatePinnedWindow(
@@ -251,8 +284,33 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
         );
     }
 
+    private DiagnosisBundle enrichAutoDiagnosisIfNeeded(
+            AiDiagnosisRequest aiDiagnosisRequest,
+            DiagnosisEvaluation evaluation
+    ) {
+        DiagnosisResult diagnosisResult = evaluation.diagnosisResult();
+        if (diagnosisResult.status() != VehicleStatus.WATCH) {
+            return new DiagnosisBundle(diagnosisResult, Optional.empty());
+        }
+
+        StructuredDiagnosisGptResponse response = gptDiagnosisService.createAutoDiagnosis(aiDiagnosisRequest, evaluation);
+        DiagnosisResult enriched = new DiagnosisResult(
+                diagnosisResult.vehicleId(),
+                diagnosisResult.timestamp(),
+                VehicleStatus.WATCH,
+                diagnosisResult.anomalyScore(),
+                diagnosisResult.thresholdExcess(),
+                toCauseCandidates(response.rankedCauses()),
+                diagnosisResult.confidence(),
+                diagnosisResult.evidence()
+        );
+        return new DiagnosisBundle(enriched, Optional.of(toWatchGuidance(response)));
+    }
+
     private DashboardDiagnosisMessage publishDiagnosis(
             LightTelemetryMessage telemetry,
+            AiDiagnosisRequest aiDiagnosisRequest,
+            DiagnosisEvaluation diagnosisEvaluation,
             DiagnosisResult diagnosisResult,
             Optional<WatchGuidance> watchGuidance,
             DiagnosisTriggerType triggerType,
@@ -272,6 +330,12 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 context
         );
         diagnosisHistoryService.save(diagnosisResult.vehicleId(), diagnosisMessage);
+        diagnosisContextService.save(buildDiagnosisContext(
+                diagnosisMessage.diagnosisId(),
+                aiDiagnosisRequest,
+                diagnosisEvaluation,
+                diagnosisResult
+        ));
 
         dashboardPushService.pushLightTelemetry(telemetry);
         dashboardPushService.pushDiagnosis(diagnosisMessage);
@@ -279,6 +343,140 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
                 dashboardCompatibilityMapper.toCompatibilityMessage(telemetry, diagnosisResult, watchGuidance)
         );
         return diagnosisMessage;
+    }
+
+    private DiagnosisContext buildDiagnosisContext(
+            String diagnosisId,
+            AiDiagnosisRequest aiDiagnosisRequest,
+            DiagnosisEvaluation diagnosisEvaluation,
+            DiagnosisResult diagnosisResult
+    ) {
+        Map<String, Double> initialEcuScores = detailedDiagnosisScoreCalculator.buildInitialEcuScores(diagnosisEvaluation);
+        Map<String, Double> causeScores = extractCauseScores(diagnosisResult.causeCandidates());
+
+        return new DiagnosisContext(
+                diagnosisId,
+                diagnosisEvaluation.diagnosisResult().vehicleId(),
+                diagnosisEvaluation.diagnosisResult().timestamp(),
+                diagnosisEvaluation.diagnosisResult().status(),
+                toStoredProblemFeatures(diagnosisEvaluation.problemFeatures()),
+                toStoredFeatureMap(diagnosisEvaluation.featureErrors()),
+                toStoredFeatureMap(diagnosisEvaluation.featureThresholds()),
+                initialEcuScores,
+                causeScores,
+                diagnosisResult.causeCandidates(),
+                diagnosisEvaluation.diagnosisResult().evidence(),
+                aiDiagnosisRequest.samples().stream()
+                        .map(AiDiagnosisSample::modelFeatures)
+                        .map(this::sanitizeModelFeatures)
+                        .toList()
+        );
+    }
+
+    private List<String> toStoredProblemFeatures(List<String> rawFeatures) {
+        return rawFeatures.stream()
+                .map(DetailedDiagnosisFeatureCatalog::toCode)
+                .filter(code -> code != null && !code.isBlank())
+                .distinct()
+                .toList();
+    }
+
+    private Map<String, Double> toStoredFeatureMap(Map<String, Double> rawFeatures) {
+        Map<String, Double> mapped = new LinkedHashMap<>();
+        rawFeatures.forEach((key, value) -> {
+            String code = DetailedDiagnosisFeatureCatalog.toCode(key);
+            if (code != null && value != null) {
+                mapped.merge(code, value, Math::max);
+            }
+        });
+        return Map.copyOf(mapped);
+    }
+
+    private Map<String, Double> sanitizeModelFeatures(Map<String, Double> rawFeatures) {
+        if (rawFeatures == null || rawFeatures.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, Double> sanitized = new LinkedHashMap<>();
+        rawFeatures.forEach((key, value) -> {
+            if (key != null && value != null) {
+                sanitized.put(key, value);
+            }
+        });
+        return Map.copyOf(sanitized);
+    }
+
+    private Map<String, Double> extractCauseScores(List<CauseCandidate> causeCandidates) {
+        if (causeCandidates == null || causeCandidates.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Double> scores = new LinkedHashMap<>();
+        for (CauseCandidate causeCandidate : causeCandidates) {
+            if (causeCandidate == null || causeCandidate.code() == null || causeCandidate.code().isBlank()) {
+                continue;
+            }
+            scores.put(causeCandidate.code(), causeCandidate.score() == null ? 0.0 : causeCandidate.score());
+        }
+        return Map.copyOf(scores);
+    }
+
+    private List<CauseCandidate> toCauseCandidates(List<GptRankedCause> rankedCauses) {
+        if (rankedCauses == null) {
+            return List.of();
+        }
+        return rankedCauses.stream()
+                .map(cause -> new CauseCandidate(
+                        normalizeCauseCode(cause.cause()),
+                        cause.cause(),
+                        resolveCauseScore(cause),
+                        cause.rank(),
+                        cause.priorityScore(),
+                        cause.severityScore(),
+                        cause.suspicionScore(),
+                        cause.reason(),
+                        cause.evidence() == null ? List.of() : cause.evidence(),
+                        cause.checkItems() == null ? List.of() : cause.checkItems()
+                ))
+                .toList();
+    }
+
+    private WatchGuidance toWatchGuidance(StructuredDiagnosisGptResponse response) {
+        List<String> checklist = response.rankedCauses() == null
+                ? List.of()
+                : response.rankedCauses().stream()
+                .flatMap(cause -> (cause.checkItems() == null ? List.<String>of() : cause.checkItems()).stream())
+                .distinct()
+                .toList();
+
+        return new WatchGuidance(
+                checklist,
+                response.summary(),
+                response.actionGuide() == null ? List.of() : response.actionGuide(),
+                null,
+                response.disclaimer() == null || response.disclaimer().isBlank() ? response.summary() : response.disclaimer()
+        );
+    }
+
+    private double resolveCauseScore(GptRankedCause cause) {
+        if (cause.priorityScore() != null) {
+            return cause.priorityScore();
+        }
+        if (cause.suspicionScore() != null) {
+            return cause.suspicionScore();
+        }
+        if (cause.severityScore() != null) {
+            return cause.severityScore();
+        }
+        return 0.0;
+    }
+
+    private String normalizeCauseCode(String cause) {
+        if (cause == null || cause.isBlank()) {
+            return "unknown";
+        }
+        return cause.trim().toLowerCase()
+                .replace('/', '-')
+                .replace(' ', '-');
     }
 
     private AiDiagnosisRequest toAiDiagnosisRequest(EcuWindowRequest request) {
@@ -335,6 +533,12 @@ public class DefaultDiagnosisOrchestrationService implements DiagnosisOrchestrat
             String requestedGear,
             ManualWindowMode mode,
             EcuWindowRequest pinnedWindow
+    ) {
+    }
+
+    private record DiagnosisBundle(
+            DiagnosisResult diagnosisResult,
+            Optional<WatchGuidance> watchGuidance
     ) {
     }
 }

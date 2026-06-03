@@ -1,6 +1,7 @@
 package com.savecar.backend.diagnosis.client;
 
 import com.savecar.backend.diagnosis.dto.AiDiagnosisRequest;
+import com.savecar.backend.diagnosis.dto.DiagnosisEvaluation;
 import com.savecar.backend.diagnosis.dto.DiagnosisResult;
 
 /**
@@ -8,5 +9,9 @@ import com.savecar.backend.diagnosis.dto.DiagnosisResult;
  */
 public interface DiagnosisClient {
 
-    DiagnosisResult requestDiagnosis(AiDiagnosisRequest request);
+    DiagnosisEvaluation evaluateDiagnosis(AiDiagnosisRequest request);
+
+    default DiagnosisResult requestDiagnosis(AiDiagnosisRequest request) {
+        return evaluateDiagnosis(request).diagnosisResult();
+    }
 }

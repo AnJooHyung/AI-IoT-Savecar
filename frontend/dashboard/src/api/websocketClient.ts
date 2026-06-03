@@ -1,17 +1,34 @@
-import { Client } from "@stomp/stompjs";
-import { createMockTelemetryStream } from "../data/mockTelemetry";
-import { mockAutoDiagnosis } from "../data/mockDiagnosis";
+import { Client, type IFrame, type StompSubscription } from "@stomp/stompjs";
 import type { DiagnosisRecordDetail } from "../types/diagnosis";
-import type { LightTelemetry } from "../types/telemetry";
+import type { ConnectionStatus, LightTelemetry } from "../types/telemetry";
 
 type ClientCallbacks = {
   onTelemetry: (telemetry: LightTelemetry) => void;
-  onDiagnosis: (diagnosis: DiagnosisRecordDetail) => void;
+  onDiagnosis: (diagnosis: DiagnosisRecordDetail) => void | Promise<void>;
+  onConnectionStatusChange?: (status: ConnectionStatus) => void;
+  onError?: (message: string) => void;
 };
 
-let triggerMockDiagnosisInternal: (() => void) | null = null;
-let emitMockDiagnosisInternal: ((diagnosis: DiagnosisRecordDetail) => void) | null = null;
-const mockDiagnosisTimers = new Set<number>();
+const parseTelemetry = (rawMessage: string) => {
+  const payload = JSON.parse(rawMessage) as Partial<LightTelemetry>;
+
+  if (
+    typeof payload.speed !== "number" ||
+    typeof payload.rpm !== "number" ||
+    typeof payload.gear !== "string"
+  ) {
+    throw new Error("실시간 주행 데이터 형식이 올바르지 않습니다.");
+  }
+
+  return {
+    speed: payload.speed,
+    rpm: payload.rpm,
+    gear: payload.gear,
+  } as LightTelemetry;
+};
+
+const parseDiagnosis = (rawMessage: string) =>
+  JSON.parse(rawMessage) as DiagnosisRecordDetail;
 
 const toBrokerUrl = (rawEndpoint: string) => {
   if (rawEndpoint.startsWith("ws://") || rawEndpoint.startsWith("wss://")) {
@@ -32,109 +49,77 @@ const toBrokerUrl = (rawEndpoint: string) => {
   return `${protocol}//${host}${path}`;
 };
 
-export const triggerMockDiagnosis = () => {
-  triggerMockDiagnosisInternal?.();
-};
-
-export const scheduleMockManualDiagnosis = (diagnosis: DiagnosisRecordDetail) => {
-  const timer = window.setTimeout(() => {
-    mockDiagnosisTimers.delete(timer);
-    emitMockDiagnosisInternal?.(diagnosis);
-  }, 10000);
-
-  mockDiagnosisTimers.add(timer);
-};
-
 export const initializeWebsocketClient = ({
   onTelemetry,
   onDiagnosis,
+  onConnectionStatusChange,
+  onError,
 }: ClientCallbacks): (() => void) => {
-  const useMock = import.meta.env.VITE_USE_MOCK === "true";
+  onConnectionStatusChange?.("connecting");
 
-  if (useMock) {
-    const stopTelemetry = createMockTelemetryStream(onTelemetry);
-    emitMockDiagnosisInternal = (diagnosis) => onDiagnosis(structuredClone(diagnosis));
-    const diagnosisTimer = window.setTimeout(() => {
-      emitMockDiagnosisInternal?.(mockAutoDiagnosis);
-    }, 5000);
-
-    triggerMockDiagnosisInternal = () => emitMockDiagnosisInternal?.(mockAutoDiagnosis);
-
-    return () => {
-      stopTelemetry();
-      window.clearTimeout(diagnosisTimer);
-      mockDiagnosisTimers.forEach((timer) => window.clearTimeout(timer));
-      mockDiagnosisTimers.clear();
-      triggerMockDiagnosisInternal = null;
-      emitMockDiagnosisInternal = null;
-    };
-  }
-
-  const defaultBrokerUrl = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
-    window.location.hostname || "127.0.0.1"
-  }:8080/ws`;
   const endpoint = toBrokerUrl(
     import.meta.env.VITE_BACKEND_WS_URL ||
       import.meta.env.VITE_WS_URL ||
-      defaultBrokerUrl,
+      `ws://${window.location.hostname || "127.0.0.1"}:8080/ws`,
   );
-  let client: Client | null = null;
 
-  try {
-    client = new Client({
-      brokerURL: endpoint,
-      reconnectDelay: 4000,
-    });
+  const subscriptions: StompSubscription[] = [];
+  const client = new Client({
+    brokerURL: endpoint,
+    reconnectDelay: 4000,
+  });
 
-    client.onConnect = () => {
-      client?.subscribe("/topic/telemetry/light", (message) => {
+  client.onConnect = () => {
+    onConnectionStatusChange?.("connected");
+
+    subscriptions.push(
+      client.subscribe("/topic/telemetry/light", (message) => {
         try {
-          const payload = JSON.parse(message.body) as Partial<LightTelemetry>;
-          if (
-            typeof payload.speed !== "number" ||
-            typeof payload.rpm !== "number" ||
-            typeof payload.gear !== "string"
-          ) {
-            console.warn("Invalid telemetry payload received.", payload);
-            return;
-          }
-
-          onTelemetry({
-            speed: payload.speed,
-            rpm: payload.rpm,
-            gear: payload.gear,
-          });
+          onTelemetry(parseTelemetry(message.body));
         } catch (error) {
           console.warn("Failed to parse telemetry payload.", error);
+          onError?.("실시간 주행 데이터를 처리하지 못했습니다.");
         }
-      });
+      }),
+    );
 
-      client?.subscribe("/topic/diagnosis", (message) => {
+    subscriptions.push(
+      client.subscribe("/topic/diagnosis", (message) => {
         try {
-          const payload = JSON.parse(message.body) as DiagnosisRecordDetail;
-          onDiagnosis(payload);
+          void onDiagnosis(parseDiagnosis(message.body));
         } catch (error) {
           console.warn("Failed to parse diagnosis payload.", error);
+          onError?.("실시간 진단 결과를 처리하지 못했습니다.");
         }
-      });
-    };
+      }),
+    );
+  };
 
-    client.onStompError = () => {
-      console.warn("STOMP error received.");
-    };
+  client.onStompError = (frame: IFrame) => {
+    console.warn("STOMP error received.", frame);
+    onConnectionStatusChange?.("error");
+    onError?.("진단 서버와의 메시지 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+  };
 
-    client.onWebSocketError = () => {
-      console.warn("WebSocket connection failed.");
-    };
+  client.onWebSocketError = (event) => {
+    console.warn("WebSocket connection failed.", event);
+    onConnectionStatusChange?.("error");
+    onError?.("실시간 진단 서버에 연결하지 못했습니다. 서버 주소를 확인해 주세요.");
+  };
 
-    client.activate();
-  } catch (error) {
-    console.warn("WebSocket client initialization failed.", error);
-  }
+  client.onWebSocketClose = () => {
+    onConnectionStatusChange?.("connecting");
+  };
+
+  client.onDisconnect = () => {
+    onConnectionStatusChange?.("idle");
+  };
+
+  client.activate();
 
   return () => {
-    triggerMockDiagnosisInternal = null;
-    emitMockDiagnosisInternal = null;
-    client?.deactivate();
+    subscriptions.forEach((subscription) => subscription.unsubscribe());
+    void client.deactivate();
+    onConnectionStatusChange?.("idle");
   };
 };

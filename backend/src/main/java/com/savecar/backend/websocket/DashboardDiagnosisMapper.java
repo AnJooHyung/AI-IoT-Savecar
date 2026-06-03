@@ -21,11 +21,15 @@ public class DashboardDiagnosisMapper {
     ) {
         List<DiagnosisCauseView> causes = mapCauses(diagnosisResult.causeCandidates());
         List<DiagnosisEvidenceView> evidence = mapEvidence(diagnosisResult.evidence());
-        int anomalyProbability = resolveAnomalyProbability(diagnosisResult);
-        String primaryCause = causes.isEmpty() ? "정상 주행 상태" : causes.get(0).name();
+        int headlineScore = resolveHeadlineScore(diagnosisResult, causes);
 
         if (diagnosisResult.status() == VehicleStatus.WATCH) {
             WatchGuidance guidance = watchGuidance.orElseGet(this::emptyWatchGuidance);
+            DiagnosisCauseView primaryCause = causes.isEmpty() ? null : causes.getFirst();
+            String primaryLabel = primaryCause == null ? "이상 감지" : primaryCause.name();
+            String message = blankToDefault(guidance.driverExplanation(), blankToDefault(guidance.finalSummary(), "점검 우선순위를 확인해주세요."));
+            List<DiagnosisChecklistItemView> checklist = mapChecklist(guidance.checklist(), causes);
+
             return new DashboardDiagnosisMessage(
                     context.diagnosisId(),
                     context.detectedAt(),
@@ -33,20 +37,20 @@ public class DashboardDiagnosisMapper {
                     VehicleStatus.WATCH,
                     context.triggerType(),
                     context.jobId(),
-                    primaryCause,
-                    anomalyProbability,
-                    blankToDefault(guidance.finalSummary(), "주의가 필요한 이상 징후가 감지되었습니다."),
+                    primaryLabel,
+                    headlineScore,
+                    message,
                     evidence,
                     causes,
-                    mapChecklist(guidance.checklist()),
+                    checklist,
                     new DiagnosisSolutionView(
-                            primaryCause,
-                            causes.isEmpty() ? anomalyProbability : causes.get(0).probability(),
-                            blankToDefault(guidance.driverExplanation(), "차량 상태를 먼저 확인해 주세요."),
-                            joinActions(guidance.recommendedActions(), "과열 또는 냉각 이상 여부를 먼저 점검해 주세요."),
-                            joinActions(guidance.recommendedActions(), "필요 시 가까운 정비소 방문을 권장합니다."),
-                            blankToDefault(guidance.estimatedCost(), "점검 후 정비 비용이 달라질 수 있습니다."),
-                            buildEvidenceTags(evidence, causes)
+                            primaryLabel,
+                            headlineScore,
+                            message,
+                            joinActions(guidance.recommendedActions(), "우선 차량 상태를 확인해 주세요."),
+                            joinActions(guidance.recommendedActions(), "필요 시 정비소 점검을 권장합니다."),
+                            blankToDefault(guidance.estimatedCost(), "점검 항목에 따라 비용이 달라질 수 있습니다."),
+                            causes.stream().limit(3).map(DiagnosisCauseView::name).toList()
                     )
             );
         }
@@ -59,17 +63,17 @@ public class DashboardDiagnosisMapper {
                 context.triggerType(),
                 context.jobId(),
                 "정상 주행 상태",
-                anomalyProbability,
+                headlineScore,
                 "현재 수집된 기준값에서는 정상 범위입니다.",
                 evidence,
                 causes,
                 List.of(),
                 new DiagnosisSolutionView(
                         "정상 주행 상태",
-                        anomalyProbability,
-                        "현재 상태를 유지하면서 주기적으로 확인해 주세요.",
+                        headlineScore,
+                        "현재 상태를 유지하면서 주기적으로 차량 상태를 확인해 주세요.",
                         "즉시 정비가 필요한 상태는 아닙니다.",
-                        "정기 점검 주기에 맞춰 확인해 주세요.",
+                        "정기 점검 주기에 맞춰 차량을 확인해 주세요.",
                         "즉시 정비 비용 없음",
                         List.of()
                 )
@@ -80,14 +84,20 @@ public class DashboardDiagnosisMapper {
         if (causeCandidates == null) {
             return List.of();
         }
-
         return causeCandidates.stream()
                 .map(candidate -> new DiagnosisCauseView(
                         candidate.code(),
-                        localizeCauseLabel(candidate.code(), candidate.label()),
-                        toPercentage(candidate.confidence())
+                        candidate.label(),
+                        toDisplayScore(candidate.score(), candidate.priorityScore(), candidate.suspicionScore(), candidate.severityScore()),
+                        candidate.rank(),
+                        candidate.priorityScore(),
+                        candidate.severityScore(),
+                        candidate.suspicionScore(),
+                        candidate.reason(),
+                        candidate.evidence() == null ? List.of() : candidate.evidence(),
+                        candidate.checkItems() == null ? List.of() : candidate.checkItems()
                 ))
-                .sorted(Comparator.comparing(DiagnosisCauseView::probability).reversed())
+                .sorted(Comparator.comparingInt(cause -> cause.rank() == null ? Integer.MAX_VALUE : cause.rank()))
                 .toList();
     }
 
@@ -95,7 +105,6 @@ public class DashboardDiagnosisMapper {
         if (evidenceItems == null) {
             return List.of();
         }
-
         return evidenceItems.stream()
                 .map(item -> new DiagnosisEvidenceView(
                         item.signalName(),
@@ -109,42 +118,52 @@ public class DashboardDiagnosisMapper {
                 .toList();
     }
 
-    private List<DiagnosisChecklistItemView> mapChecklist(List<String> checklist) {
-        if (checklist == null) {
-            return List.of();
-        }
-
-        return checklist.stream()
+    private List<DiagnosisChecklistItemView> mapChecklist(
+            List<String> checklist,
+            List<DiagnosisCauseView> causes
+    ) {
+        List<String> items = checklist != null && !checklist.isEmpty()
+                ? checklist
+                : causes.stream().flatMap(cause -> cause.checkItems().stream()).distinct().toList();
+        return items.stream()
                 .filter(item -> item != null && !item.isBlank())
                 .map(item -> new DiagnosisChecklistItemView(toKebab(item), item))
                 .toList();
     }
 
-    private int resolveAnomalyProbability(DiagnosisResult diagnosisResult) {
-        if (diagnosisResult.confidence() != null) {
-            return toPercentage(diagnosisResult.confidence());
+    private int resolveHeadlineScore(DiagnosisResult diagnosisResult, List<DiagnosisCauseView> causes) {
+        if (!causes.isEmpty()) {
+            return causes.getFirst().score();
         }
         if (diagnosisResult.anomalyScore() != null) {
-            return toPercentage(diagnosisResult.anomalyScore());
+            return (int) Math.round(diagnosisResult.anomalyScore() <= 1.0
+                    ? diagnosisResult.anomalyScore() * 100
+                    : diagnosisResult.anomalyScore());
         }
-        return diagnosisResult.status() == VehicleStatus.WATCH ? 60 : 97;
+        return diagnosisResult.status() == VehicleStatus.WATCH ? 70 : 97;
     }
 
-    private int toPercentage(Double value) {
-        if (value == null) {
+    private int toDisplayScore(Double score, Integer priorityScore, Integer suspicionScore, Integer severityScore) {
+        if (priorityScore != null) {
+            return priorityScore;
+        }
+        if (suspicionScore != null) {
+            return suspicionScore;
+        }
+        if (severityScore != null) {
+            return severityScore;
+        }
+        if (score == null) {
             return 0;
         }
-        if (value <= 1.0) {
-            return (int) Math.round(value * 100);
-        }
-        return (int) Math.round(value);
+        return (int) Math.round(score <= 1.0 ? score * 100 : score);
     }
 
     private String formatNumber(Double value) {
         if (value == null) {
             return "-";
         }
-        return String.format(Locale.ROOT, "%.2f", value);
+        return String.format(Locale.US, "%.2f", value);
     }
 
     private String joinActions(List<String> actions, String defaultValue) {
@@ -152,13 +171,6 @@ public class DashboardDiagnosisMapper {
             return defaultValue;
         }
         return String.join(" / ", actions);
-    }
-
-    private List<String> buildEvidenceTags(List<DiagnosisEvidenceView> evidence, List<DiagnosisCauseView> causes) {
-        if (!causes.isEmpty()) {
-            return causes.stream().limit(3).map(DiagnosisCauseView::name).toList();
-        }
-        return evidence.stream().limit(3).map(DiagnosisEvidenceView::label).toList();
     }
 
     private String blankToDefault(String value, String defaultValue) {
@@ -169,16 +181,6 @@ public class DashboardDiagnosisMapper {
         return value.toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9가-힣]+", "-")
                 .replaceAll("(^-|-$)", "");
-    }
-
-    private String localizeCauseLabel(String code, String fallbackLabel) {
-        String normalized = normalizeScenarioKey(code == null || code.isBlank() ? fallbackLabel : code);
-        return switch (normalized) {
-            case "EXHAUST_CATALYST_OVERHEAT" -> "배기/촉매 과열";
-            case "COOLING_DEGRADATION" -> "냉각 성능 저하";
-            case "NORMAL" -> "정상 주행 상태";
-            default -> fallbackLabel == null || fallbackLabel.isBlank() ? "원인 후보" : fallbackLabel;
-        };
     }
 
     private String localizeSignalLabel(String signalName) {
@@ -195,24 +197,6 @@ public class DashboardDiagnosisMapper {
             case "Voltage(OBDAdapter)(V)" -> "전압";
             default -> normalized;
         };
-    }
-
-    private String normalizeScenarioKey(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-
-        String upper = raw.trim().toUpperCase(Locale.ROOT);
-        if ((upper.contains("EXHAUST") && (upper.contains("OVERHEAT") || upper.contains("CATALYST"))) || raw.contains("과열")) {
-            return "EXHAUST_CATALYST_OVERHEAT";
-        }
-        if (upper.contains("COOLING") || raw.contains("냉각")) {
-            return "COOLING_DEGRADATION";
-        }
-        if (upper.contains("NORMAL") || raw.contains("정상")) {
-            return "NORMAL";
-        }
-        return upper;
     }
 
     private WatchGuidance emptyWatchGuidance() {

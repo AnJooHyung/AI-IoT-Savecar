@@ -1,9 +1,11 @@
+import { LoaderCircle } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   children: ReactNode;
   variant?: "primary" | "secondary" | "ghost";
   fullWidth?: boolean;
+  loading?: boolean;
 };
 
 const variantStyles = {
@@ -18,18 +20,24 @@ export const ActionButton = ({
   className = "",
   disabled,
   fullWidth,
+  loading = false,
   variant = "primary",
   ...props
 }: ActionButtonProps) => (
   <button
-    disabled={disabled}
+    disabled={disabled || loading}
     className={`rounded-2xl px-5 py-3 text-sm font-medium tracking-[0.02em] transition ${variantStyles[variant]} ${
       fullWidth ? "w-full" : ""
     } ${
-      disabled ? "cursor-not-allowed opacity-45 hover:bg-inherit active:scale-100" : "active:scale-[0.98]"
+      disabled || loading
+        ? "cursor-not-allowed opacity-45 hover:bg-inherit active:scale-100"
+        : "active:scale-[0.98]"
     } ${className}`}
     {...props}
   >
-    {children}
+    <span className="inline-flex items-center justify-center gap-2">
+      {loading ? <LoaderCircle size={16} className="animate-spin" /> : null}
+      {children}
+    </span>
   </button>
 );

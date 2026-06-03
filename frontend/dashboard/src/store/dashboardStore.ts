@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import type {
-  CauseCandidate,
   ChecklistAnswer,
   DiagnosisRecordDetail,
   DiagnosisRecordSummary,
+  ManualDiagnosisViewModel,
 } from '../types/diagnosis';
 import type {
   DashboardScreen,
@@ -12,10 +12,11 @@ import type {
 } from '../types/telemetry';
 
 type ManualDiagnosisState = {
-  status: 'idle' | 'starting' | 'collecting' | 'completed';
-  jobId: string | null;
-  startedAt: string | null;
-  suppressAutoResults: boolean;
+  status: 'idle' | 'input_open' | 'submitting' | 'completed';
+  mode: 'text' | 'voice';
+  draftText: string;
+  isListening: boolean;
+  transcript: string;
 };
 
 type IssueSuppressionSource = 'dismissed' | 'self_check_same_issue';
@@ -35,23 +36,34 @@ type DashboardStore = {
   diagnosisHistory: DiagnosisRecordSummary[];
   selectedHistoryDiagnosisId: string | null;
   selectedHistoryDiagnosis: DiagnosisRecordDetail | null;
+  detailSessionId: string | null;
   pendingCount: number;
   currentQuestionIndex: number;
   checklistAnswers: Record<string, ChecklistAnswer>;
   historyLoading: boolean;
   manualDiagnosis: ManualDiagnosisState;
+  manualDiagnosisResult: ManualDiagnosisViewModel | null;
   issueSuppressions: IssueSuppression[];
   updateTelemetry: (telemetry: Partial<LightTelemetry>) => void;
   receiveDiagnosis: (diagnosis: DiagnosisRecordDetail) => void;
   setDiagnosisHistory: (history: DiagnosisRecordSummary[]) => void;
   setActiveDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
-  setSelectedHistoryDiagnosis: (diagnosis: DiagnosisRecordDetail | null) => void;
+  setSelectedHistoryDiagnosis: (
+    diagnosis: DiagnosisRecordDetail | null,
+  ) => void;
   setSelectedHistoryDiagnosisId: (diagnosisId: string | null) => void;
+  setDetailSessionId: (sessionId: string | null) => void;
   setPendingCount: (count: number) => void;
+  setCurrentQuestionIndex: (index: number) => void;
   setHistoryLoading: (loading: boolean) => void;
-  startManualDiagnosisRequest: () => void;
-  markManualDiagnosisCollecting: (jobId: string) => void;
-  completeManualDiagnosis: () => void;
+  openManualDiagnosisInput: () => void;
+  closeManualDiagnosisInput: () => void;
+  setManualDiagnosisMode: (mode: 'text' | 'voice') => void;
+  setManualDiagnosisDraftText: (text: string) => void;
+  setManualDiagnosisTranscript: (text: string) => void;
+  setManualDiagnosisListening: (listening: boolean) => void;
+  startManualDiagnosisSubmit: () => void;
+  completeManualDiagnosis: (result: ManualDiagnosisViewModel) => void;
   clearManualDiagnosis: () => void;
   openHistory: () => void;
   closeHistory: () => void;
@@ -71,109 +83,41 @@ const initialTelemetry: LightTelemetry = {
 
 const initialManualDiagnosis: ManualDiagnosisState = {
   status: 'idle',
-  jobId: null,
-  startedAt: null,
-  suppressAutoResults: false,
+  mode: 'text',
+  draftText: '',
+  isListening: false,
+  transcript: '',
 };
 
 const AUTO_WATCH_HISTORY_COOLDOWN_MS = 5 * 60 * 1000;
 const DUPLICATE_HISTORY_WINDOW_MS = 30 * 1000;
 const DISMISSED_ISSUE_SNOOZE_MS = 10 * 60 * 1000;
 
-const normalizeProbabilities = (candidates: CauseCandidate[]) => {
-  const total = candidates.reduce((sum, item) => sum + item.probability, 0);
-  if (total === 0) {
-    return candidates;
-  }
-
-  const normalized = candidates.map((candidate, index) => {
-    if (index === candidates.length - 1) {
-      const used = candidates
-        .slice(0, -1)
-        .reduce(
-          (sum, item) => sum + Math.round((item.probability / total) * 100),
-          0,
-        );
-      return { ...candidate, probability: Math.max(0, 100 - used) };
-    }
-
-    return {
-      ...candidate,
-      probability: Math.round((candidate.probability / total) * 100),
-    };
-  });
-
-  return normalized.sort((a, b) => b.probability - a.probability);
-};
-
-const rebalanceCauses = (
-  causes: CauseCandidate[],
-  answer: ChecklistAnswer,
-  index: number,
-): CauseCandidate[] => {
-  const shifts: Record<ChecklistAnswer, number[]> = {
-    YES: [5, 0, -5],
-    NO: [-3, 4, -1],
-    UNKNOWN: [1, -1, 0],
-  };
-
-  return normalizeProbabilities(
-    causes.map((cause, causeIndex) => {
-      const shiftVector = shifts[answer];
-      const rawShift = shiftVector[causeIndex] ?? 0;
-      const damping = Math.max(1, 3 - Math.floor(index / 2));
-      return {
-        ...cause,
-        probability: Math.max(1, cause.probability + rawShift * damping),
-      };
-    }),
-  );
-};
-
 const canonicalDiagnosisTitle = (title: string) => {
   const normalized = title.trim();
   const upper = normalized.toUpperCase();
 
-  if (
-    (upper.includes('DPF') && upper.includes('BLOCKAGE')) ||
-    normalized.includes('DPF 막힘')
-  ) {
-    return 'DPF_BLOCKAGE';
-  }
   if (
     (upper.includes('EXHAUST') && upper.includes('OVERHEAT')) ||
     normalized.includes('배기/촉매 과열')
   ) {
     return 'EXHAUST_OVERHEAT';
   }
+
   if (upper.includes('COOLING') || normalized.includes('냉각')) {
     return 'COOLING_DEGRADATION';
   }
-  if (
-    (upper.includes('SMELL') && upper.includes('EXHAUST')) ||
-    normalized.includes('매연') ||
-    normalized.includes('배기가스')
-  ) {
-    return 'SMELL_EXHAUST';
-  }
-  if (
-    (upper.includes('SMELL') && upper.includes('BURN')) ||
-    normalized.includes('타는 냄새')
-  ) {
-    return 'SMELL_BURNING';
-  }
-  if (
-    (upper.includes('SMELL') && upper.includes('FUEL')) ||
-    normalized.includes('연료 냄새')
-  ) {
-    return 'SMELL_FUEL';
-  }
+
   if (upper.includes('NORMAL') || normalized.includes('정상')) {
     return 'NORMAL';
   }
 
   return upper.replace(/[\s_-]+/g, '');
 };
+
+const resolveDiagnosisScore = (
+  diagnosis: Pick<DiagnosisRecordSummary, 'anomalyProbability' | 'causes'>,
+) => diagnosis.causes[0]?.score ?? diagnosis.anomalyProbability;
 
 const isRecentSemanticDuplicate = (
   history: DiagnosisRecordSummary[],
@@ -195,7 +139,9 @@ const isRecentSemanticDuplicate = (
     latest.status === diagnosis.status &&
     canonicalDiagnosisTitle(latest.title) ===
       canonicalDiagnosisTitle(diagnosis.title) &&
-    Math.abs(latest.anomalyProbability - diagnosis.anomalyProbability) <= 1
+    Math.abs(
+      resolveDiagnosisScore(latest) - resolveDiagnosisScore(diagnosis),
+    ) <= 1
   );
 };
 
@@ -328,11 +274,13 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
   diagnosisHistory: [],
   selectedHistoryDiagnosisId: null,
   selectedHistoryDiagnosis: null,
+  detailSessionId: null,
   pendingCount: 0,
   currentQuestionIndex: 0,
   checklistAnswers: {},
   historyLoading: false,
   manualDiagnosis: initialManualDiagnosis,
+  manualDiagnosisResult: null,
   issueSuppressions: [],
   updateTelemetry: (telemetry) =>
     set((state) => ({
@@ -410,7 +358,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
           ? suppressedByPolicy || blockPendingWatchReplacement
             ? state.pendingWatchDiagnosis
             : diagnosis
-          : state.pendingWatchDiagnosis;
+          : null;
 
       if (diagnosis.status !== 'WATCH') {
         return {
@@ -418,8 +366,8 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
           pendingWatchDiagnosis: nextPendingWatchDiagnosis,
           diagnosisHistory: nextHistory,
           pendingCount: nextPendingCount,
+          issueSuppressions: [],
           vehicleStatus: 'NORMAL' as const,
-          issueSuppressions,
         };
       }
 
@@ -437,12 +385,11 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         diagnosisHistory: nextHistory,
         vehicleStatus: diagnosis.status,
         issueSuppressions: nextIssueSuppressions,
-        screen:
-          preserveCurrentDiagnosis
-            ? state.screen
-            : shouldOpenWatchAlert(state, diagnosis, shouldPersistInHistory)
-              ? ('WATCH_ALERT' as const)
-              : state.screen,
+        screen: preserveCurrentDiagnosis
+          ? state.screen
+          : shouldOpenWatchAlert(state, diagnosis, shouldPersistInHistory)
+            ? ('WATCH_ALERT' as const)
+            : state.screen,
         currentQuestionIndex: preserveCurrentDiagnosis
           ? state.currentQuestionIndex
           : 0,
@@ -458,37 +405,78 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
     set({ selectedHistoryDiagnosis: diagnosis }),
   setSelectedHistoryDiagnosisId: (diagnosisId) =>
     set({ selectedHistoryDiagnosisId: diagnosisId }),
+  setDetailSessionId: (sessionId) => set({ detailSessionId: sessionId }),
   setPendingCount: (count) => set({ pendingCount: count }),
+  setCurrentQuestionIndex: (index) => set({ currentQuestionIndex: index }),
   setHistoryLoading: (loading) => set({ historyLoading: loading }),
-  startManualDiagnosisRequest: () =>
+  openManualDiagnosisInput: () =>
     set({
       manualDiagnosis: {
-        status: 'starting',
-        jobId: null,
-        startedAt: null,
-        suppressAutoResults: false,
+        ...initialManualDiagnosis,
+        status: 'input_open',
       },
+      manualDiagnosisResult: null,
     }),
-  markManualDiagnosisCollecting: (jobId) =>
+  closeManualDiagnosisInput: () =>
     set({
-      manualDiagnosis: {
-        status: 'collecting',
-        jobId,
-        startedAt: new Date().toISOString(),
-        suppressAutoResults: true,
-      },
+      manualDiagnosis: initialManualDiagnosis,
     }),
-  completeManualDiagnosis: () =>
+  setManualDiagnosisMode: (mode) =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        mode,
+      },
+    })),
+  setManualDiagnosisDraftText: (text) =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        draftText: text,
+      },
+    })),
+  setManualDiagnosisTranscript: (text) =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        transcript: text,
+        draftText:
+          state.manualDiagnosis.mode === 'voice'
+            ? text
+            : state.manualDiagnosis.draftText,
+      },
+    })),
+  setManualDiagnosisListening: (listening) =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        isListening: listening,
+      },
+    })),
+  startManualDiagnosisSubmit: () =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        status: 'submitting',
+        isListening: false,
+      },
+    })),
+  completeManualDiagnosis: (result) =>
     set((state) => ({
       manualDiagnosis: {
         ...state.manualDiagnosis,
         status: 'completed',
-        suppressAutoResults: false,
+        isListening: false,
       },
+      manualDiagnosisResult: result,
     })),
-  clearManualDiagnosis: () => set({ manualDiagnosis: initialManualDiagnosis }),
+  clearManualDiagnosis: () =>
+    set({
+      manualDiagnosis: initialManualDiagnosis,
+      manualDiagnosisResult: null,
+    }),
   openHistory: () => set({ screen: 'DIAGNOSIS_HISTORY' }),
-  closeHistory: () => set({ screen: 'MAIN_DASHBOARD' }),
+  closeHistory: () => set({ screen: 'MAIN_DASHBOARD', detailSessionId: null }),
   startSelfCheck: () =>
     set((state) => {
       if (!state.activeDiagnosis) {
@@ -510,6 +498,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         checklistAnswers: {},
         issueSuppressions,
         pendingWatchDiagnosis: null,
+        detailSessionId: state.detailSessionId,
       };
     }),
   answerQuestion: (questionId, answer) =>
@@ -526,14 +515,6 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       const allAnswered = nextIndex >= state.activeDiagnosis.checklist.length;
 
       return {
-        activeDiagnosis: {
-          ...state.activeDiagnosis,
-          causes: rebalanceCauses(
-            state.activeDiagnosis.causes,
-            answer,
-            state.currentQuestionIndex,
-          ),
-        },
         checklistAnswers: nextAnswers,
         currentQuestionIndex: allAnswered
           ? state.currentQuestionIndex
@@ -567,6 +548,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         vehicleStatus: state.vehicleStatus,
         issueSuppressions: nextIssueSuppressions,
         pendingWatchDiagnosis: null,
+        detailSessionId: null,
       };
     }),
   resetToMain: () =>
@@ -575,10 +557,12 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       screen: 'MAIN_DASHBOARD',
       currentQuestionIndex: 0,
       checklistAnswers: {},
+      manualDiagnosisResult: null,
       issueSuppressions: clearSelfCheckIssueSuppressions(
         pruneIssueSuppressions(state.issueSuppressions, Date.now()),
       ),
       pendingWatchDiagnosis: null,
+      detailSessionId: null,
     })),
   markDiagnosisReviewedLocally: (diagnosisId) =>
     set((state) => {

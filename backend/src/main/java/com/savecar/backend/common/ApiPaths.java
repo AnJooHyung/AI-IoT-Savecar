@@ -22,6 +22,9 @@ public final class ApiPaths {
     public static final String DIAGNOSES_MANUAL = "/manual";
     public static final String DIAGNOSES_PENDING_COUNT = "/pending-count";
     public static final String DIAGNOSES_REVIEW = "/review";
+    public static final String DIAGNOSES_DETAIL = "/detail";
+    public static final String DIAGNOSES_DETAIL_START = "/start";
+    public static final String DIAGNOSES_DETAIL_ANSWER = "/answer";
 
     public static final String CONSOLE_BASE = "/api/console";
     public static final String CONSOLE_RELAY = "/relay";
