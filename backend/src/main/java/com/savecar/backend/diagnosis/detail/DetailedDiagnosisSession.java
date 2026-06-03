@@ -1,5 +1,6 @@
 package com.savecar.backend.diagnosis.detail;
 
+import com.savecar.backend.diagnosis.dto.CauseCandidate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -13,10 +14,9 @@ public record DetailedDiagnosisSession(
         int currentQuestionIndex,
         List<DetailedDiagnosisQuestion> questions,
         List<DetailedDiagnosisAnswerRecord> answers,
-        Map<String, Double> ecuScores,
-        Map<String, Double> ecuProbabilities,
-        Map<String, Double> scenarioScores,
-        Map<String, Double> scenarioProbabilities,
+        Map<String, Double> sensorScores,
+        Map<String, Integer> causeScores,
+        List<CauseCandidate> rankedCauses,
         DetailedDiagnosisFinalResult finalResult
 ) {
 }

@@ -11,28 +11,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class DetailedDiagnosisScoreCalculator {
 
-    private static final double ECU_DELTA_MIN = -0.20;
-    private static final double ECU_DELTA_MAX = 0.20;
-
-    private static final Map<String, Double> EXHAUST_WEIGHTS = Map.of(
-            DetailedDiagnosisFeatureCatalog.TIMING_ADVANCE, 0.24,
-            DetailedDiagnosisFeatureCatalog.TURBO_BOOST, 0.22,
-            DetailedDiagnosisFeatureCatalog.FUEL_FLOW_RATE_HOUR, 0.18,
-            DetailedDiagnosisFeatureCatalog.ENGINE_COOLANT_TEMPERATURE, 0.12,
-            DetailedDiagnosisFeatureCatalog.INTAKE_AIR_TEMPERATURE, 0.10,
-            DetailedDiagnosisFeatureCatalog.ENGINE_RPM, 0.06,
-            DetailedDiagnosisFeatureCatalog.ENGINE_LOAD, 0.04,
-            DetailedDiagnosisFeatureCatalog.SPEED_OBD, 0.04
-    );
-
-    private static final Map<String, Double> COOLING_WEIGHTS = Map.of(
-            DetailedDiagnosisFeatureCatalog.VOLTAGE, 0.35,
-            DetailedDiagnosisFeatureCatalog.ENGINE_COOLANT_TEMPERATURE, 0.22,
-            DetailedDiagnosisFeatureCatalog.INTAKE_AIR_TEMPERATURE, 0.14,
-            DetailedDiagnosisFeatureCatalog.ENGINE_RPM, 0.10,
-            DetailedDiagnosisFeatureCatalog.ENGINE_LOAD, 0.08,
-            DetailedDiagnosisFeatureCatalog.SPEED_OBD, 0.11
-    );
+    private static final double SENSOR_SCORE_MIN = 0.0;
+    private static final double SENSOR_SCORE_MAX = 100.0;
+    private static final double SENSOR_DELTA_MIN = -20.0;
+    private static final double SENSOR_DELTA_MAX = 20.0;
+    private static final int CAUSE_DELTA_MIN = -20;
+    private static final int CAUSE_DELTA_MAX = 20;
 
     public Map<String, Double> buildInitialEcuScores(DiagnosisEvaluation evaluation) {
         Map<String, Double> scores = new LinkedHashMap<>();
@@ -48,7 +32,7 @@ public class DetailedDiagnosisScoreCalculator {
                 severity += 0.35;
             }
             if (severity > 0.0) {
-                scores.put(feature, severity);
+                scores.put(feature, normalizeSensorScore(severity * 100.0));
             }
         }
 
@@ -68,47 +52,50 @@ public class DetailedDiagnosisScoreCalculator {
                     ? Math.max(0.0, evidenceItem.observedValue() - baseline)
                     : Math.abs(evidenceItem.deviation());
             if (deviation > 0.0) {
-                scores.put(feature, deviation / baseline);
+                scores.put(feature, normalizeSensorScore((deviation / baseline) * 100.0));
             }
         }
-
         return scores;
     }
 
-    public Map<String, Double> applyEcuDeltas(
+    public Map<String, Double> applySensorDeltas(
             Map<String, Double> currentScores,
-            Map<String, Double> ecuDeltas
+            Map<String, Double> sensorDeltas
     ) {
         Map<String, Double> updated = new LinkedHashMap<>(currentScores);
-        for (Map.Entry<String, Double> entry : ecuDeltas.entrySet()) {
+        for (Map.Entry<String, Double> entry : sensorDeltas.entrySet()) {
             String feature = entry.getKey();
             if (!DetailedDiagnosisFeatureCatalog.trackedFeatures().contains(feature)) {
                 continue;
             }
-            double delta = clamp(entry.getValue(), ECU_DELTA_MIN, ECU_DELTA_MAX);
+            double delta = clamp(entry.getValue(), SENSOR_DELTA_MIN, SENSOR_DELTA_MAX);
             double current = updated.getOrDefault(feature, 0.0);
-            updated.put(feature, Math.max(0.0, current + delta));
+            updated.put(feature, normalizeSensorScore(current + delta));
         }
         return updated;
     }
 
-    public Map<String, Double> calculateScenarioScores(Map<String, Double> ecuProbabilities) {
-        Map<String, Double> scenarioScores = new LinkedHashMap<>();
-        scenarioScores.put(DetailedDiagnosisFeatureCatalog.EXHAUST, weightedScore(ecuProbabilities, EXHAUST_WEIGHTS));
-        scenarioScores.put(DetailedDiagnosisFeatureCatalog.COOLING, weightedScore(ecuProbabilities, COOLING_WEIGHTS));
-        return scenarioScores;
-    }
-
-    public Map<String, Double> normalizeEcuProbabilities(Map<String, Double> ecuScores) {
-        return DetailedDiagnosisFeatureCatalog.normalizeToProbabilities(ecuScores);
-    }
-
-    public Map<String, Double> normalizeScenarioProbabilities(Map<String, Double> scenarioScores) {
-        return DetailedDiagnosisFeatureCatalog.normalizeToProbabilities(scenarioScores);
+    public Map<String, Integer> applyCauseDeltas(
+            Map<String, Integer> currentScores,
+            Map<String, Integer> causeDeltas
+    ) {
+        Map<String, Integer> updated = new LinkedHashMap<>(currentScores);
+        for (Map.Entry<String, Integer> entry : causeDeltas.entrySet()) {
+            if (entry.getKey() == null || entry.getKey().isBlank()) {
+                continue;
+            }
+            int delta = clamp(entry.getValue(), CAUSE_DELTA_MIN, CAUSE_DELTA_MAX);
+            int current = updated.getOrDefault(entry.getKey(), 0);
+            updated.put(entry.getKey(), Math.max(0, current + delta));
+        }
+        return updated;
     }
 
     private Map<String, Double> remapFeatureMap(Map<String, Double> raw) {
         Map<String, Double> remapped = new LinkedHashMap<>();
+        if (raw == null) {
+            return remapped;
+        }
         for (Map.Entry<String, Double> entry : raw.entrySet()) {
             String code = DetailedDiagnosisFeatureCatalog.toCode(entry.getKey());
             if (code != null && entry.getValue() != null) {
@@ -120,6 +107,9 @@ public class DetailedDiagnosisScoreCalculator {
 
     private Map<String, String> remapFeatureKeys(List<String> rawKeys) {
         Map<String, String> remapped = new LinkedHashMap<>();
+        if (rawKeys == null) {
+            return remapped;
+        }
         for (String rawKey : rawKeys) {
             if (rawKey == null) {
                 continue;
@@ -132,15 +122,19 @@ public class DetailedDiagnosisScoreCalculator {
         return remapped;
     }
 
-    private double weightedScore(Map<String, Double> ecuProbabilities, Map<String, Double> weights) {
-        double total = 0.0;
-        for (Map.Entry<String, Double> entry : weights.entrySet()) {
-            total += ecuProbabilities.getOrDefault(entry.getKey(), 0.0) * entry.getValue();
-        }
-        return total;
-    }
-
     private double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private double round(double value) {
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    private double normalizeSensorScore(double value) {
+        return round(clamp(value, SENSOR_SCORE_MIN, SENSOR_SCORE_MAX));
     }
 }

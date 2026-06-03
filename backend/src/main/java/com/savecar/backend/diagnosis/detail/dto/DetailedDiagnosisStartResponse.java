@@ -8,6 +8,7 @@ public record DetailedDiagnosisStartResponse(
         boolean reviewed,
         List<DetailedDiagnosisCandidateView> ecuCandidates,
         List<DetailedDiagnosisCandidateView> scenarioCandidates,
+        List<DetailedDiagnosisQuestionView> questions,
         DetailedDiagnosisQuestionView currentQuestion,
         int questionIndex,
         int questionCount

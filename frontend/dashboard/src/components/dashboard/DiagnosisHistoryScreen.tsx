@@ -24,6 +24,9 @@ const formatDetectedAt = (value: string) =>
     minute: "2-digit",
   }).format(new Date(value));
 
+const toPredictedLabel = (value: string) =>
+  value.startsWith("AI 예측 ") ? value : `AI 예측 ${value}`;
+
 export const DiagnosisHistoryScreen = ({
   history,
   selectedDiagnosisId,
@@ -55,17 +58,24 @@ export const DiagnosisHistoryScreen = ({
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">
         {loading ? (
           <div className="flex h-full items-center justify-center rounded-[24px] border border-white/8 bg-white/[0.03] text-sm text-zinc-400">
-            진단 내역을 불러오는 중입니다.
+            진단 이력을 불러오는 중입니다.
           </div>
         ) : history.length === 0 ? (
           <div className="flex h-full items-center justify-center rounded-[24px] border border-dashed border-white/10 bg-white/[0.03] px-6 text-center text-sm leading-7 text-zinc-400">
-            아직 저장된 진단 내역이 없습니다.
+            아직 저장된 진단 이력이 없습니다.
           </div>
         ) : (
           <div className="space-y-3">
             {history.map((item) => {
               const active = item.diagnosisId === selectedDiagnosisId;
               const reviewed = item.reviewed;
+              const primaryCause = item.causes[0];
+              const severityScore =
+                primaryCause?.severityScore ??
+                primaryCause?.score ??
+                item.anomalyProbability;
+              const displayTitle =
+                item.status === "WATCH" ? toPredictedLabel(item.title) : item.title;
 
               return (
                 <button
@@ -84,7 +94,7 @@ export const DiagnosisHistoryScreen = ({
                         <Clock3 size={13} />
                         <span>{formatDetectedAt(item.detectedAt)}</span>
                       </div>
-                      <p className="text-base text-zinc-50">{item.title}</p>
+                      <p className="text-base text-zinc-50">{displayTitle}</p>
                       <p className="text-sm text-zinc-400">{item.message}</p>
                     </div>
                     <div className="space-y-3 text-right">
@@ -102,7 +112,7 @@ export const DiagnosisHistoryScreen = ({
                       </span>
                       {item.status === "WATCH" ? (
                         <p className="text-sm text-amber-100">
-                          {item.anomalyProbability}%
+                          AI 예측 심각도 {Math.round(severityScore)}
                         </p>
                       ) : null}
                     </div>
@@ -126,7 +136,7 @@ export const DiagnosisHistoryScreen = ({
         />
       ) : (
         <div className="flex h-full items-center justify-center rounded-[28px] border border-dashed border-white/10 bg-white/[0.03] px-8 text-center text-sm leading-7 text-zinc-400">
-          목록에서 진단 내역을 선택하면 상세 결과를 확인할 수 있습니다.
+          목록에서 진단 이력을 선택하면 상세 결과를 확인할 수 있습니다.
         </div>
       )}
     </div>

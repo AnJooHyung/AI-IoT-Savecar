@@ -5,9 +5,12 @@ type EvidenceListProps = {
   fallbackMessage?: string;
 };
 
+const toEvidenceValue = (value: string) =>
+  /^\d+$/.test(value) ? `${value}위` : value;
+
 export const EvidenceList = ({
   evidence,
-  fallbackMessage = "감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터가 들어오면 다시 확인해 주세요.",
+  fallbackMessage = "센서 이상 징후 정보를 아직 받지 못했습니다. 상세 진단 데이터가 적용되면 다시 확인해 주세요.",
 }: EvidenceListProps) => {
   if (evidence.length === 0) {
     return (
@@ -27,10 +30,16 @@ export const EvidenceList = ({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm text-zinc-100">{item.label}</p>
-              <p className="mt-2 text-xs leading-5 text-zinc-400">{item.reason}</p>
+              {item.reason ? (
+                <p className="mt-2 text-xs leading-5 text-zinc-400">
+                  {item.reason}
+                </p>
+              ) : null}
             </div>
             <div className="text-right">
-              <p className="text-sm text-amber-100">{item.value}</p>
+              <p className="text-sm text-amber-100">
+                {toEvidenceValue(item.value)}
+              </p>
               {item.normalRange ? (
                 <p className="mt-1 text-xs text-zinc-500">{item.normalRange}</p>
               ) : null}

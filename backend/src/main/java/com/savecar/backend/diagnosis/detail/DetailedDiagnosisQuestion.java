@@ -7,6 +7,6 @@ public record DetailedDiagnosisQuestion(
         String id,
         String text,
         List<DetailedDiagnosisAnswerChoice> choices,
-        Map<DetailedDiagnosisAnswerChoice, Map<String, Double>> answerEffects
+        Map<DetailedDiagnosisAnswerChoice, DetailedDiagnosisAnswerEffect> answerEffects
 ) {
 }

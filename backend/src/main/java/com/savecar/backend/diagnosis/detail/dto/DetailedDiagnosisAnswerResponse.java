@@ -9,6 +9,7 @@ public record DetailedDiagnosisAnswerResponse(
         boolean reviewed,
         List<DetailedDiagnosisCandidateView> ecuCandidates,
         List<DetailedDiagnosisCandidateView> scenarioCandidates,
+        List<DetailedDiagnosisQuestionView> questions,
         DetailedDiagnosisQuestionView nextQuestion,
         int questionIndex,
         int questionCount,

@@ -5,7 +5,7 @@ import type {
   DetailedDiagnosisStartPayload,
   DiagnosisRecordDetail,
   DiagnosisRecordSummary,
-  ManualDiagnosisJob,
+  ManualDiagnosisResponse,
   PendingDiagnosisCount,
 } from "../types/diagnosis";
 
@@ -22,7 +22,7 @@ const toJson = async <T>(
   actionLabel: string,
 ): Promise<T> => {
   if (!response.ok) {
-    let message = `${actionLabel}에 실패했습니다. (${response.status})`;
+    let message = `${actionLabel} failed. (${response.status})`;
 
     try {
       const errorBody = (await response.json()) as { message?: string };
@@ -48,17 +48,22 @@ const fetchWithJson = async <T>(
   init?: RequestInit,
 ): Promise<T> => toJson<T>(await fetch(buildApiUrl(path), init), actionLabel);
 
+const wait = (ms: number) =>
+  new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+
 export const syncDiagnosisRecord = (_diagnosis: DiagnosisRecordDetail) => {};
 
 export const fetchDiagnosisHistory = async (): Promise<DiagnosisRecordSummary[]> =>
-  fetchWithJson<DiagnosisRecordSummary[]>("/api/diagnoses", "진단 이력 조회");
+  fetchWithJson<DiagnosisRecordSummary[]>("/api/diagnoses", "Fetch diagnosis history");
 
 export const fetchDiagnosisDetail = async (
   diagnosisId: string,
 ): Promise<DiagnosisRecordDetail> =>
   fetchWithJson<DiagnosisRecordDetail>(
     `/api/diagnoses/${diagnosisId}`,
-    "진단 상세 조회",
+    "Fetch diagnosis detail",
   );
 
 export const markDiagnosisReviewed = async (
@@ -66,27 +71,38 @@ export const markDiagnosisReviewed = async (
 ): Promise<DiagnosisRecordDetail> =>
   fetchWithJson<DiagnosisRecordDetail>(
     `/api/diagnoses/${diagnosisId}/review`,
-    "진단 확인 상태 갱신",
+    "Mark diagnosis reviewed",
     { method: "POST" },
   );
 
 export const fetchPendingDiagnosisCount = async (): Promise<PendingDiagnosisCount> =>
   fetchWithJson<PendingDiagnosisCount>(
     "/api/diagnoses/pending-count",
-    "미확인 진단 개수 조회",
+    "Fetch pending diagnosis count",
   );
 
-export const startManualDiagnosis = async (): Promise<ManualDiagnosisJob> =>
-  fetchWithJson<ManualDiagnosisJob>("/api/diagnoses/manual", "수동 진단 요청", {
-    method: "POST",
-  });
+export const startManualDiagnosis = async (payload: {
+  vehicleId: string;
+  userSymptom: string;
+}): Promise<ManualDiagnosisResponse> =>
+  fetchWithJson<ManualDiagnosisResponse>(
+    "/api/diagnoses/manual",
+    "Start manual diagnosis",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+  );
 
 export const startDetailedDiagnosisSession = async (
   diagnosisId: string,
 ): Promise<DetailedDiagnosisStartPayload> =>
   fetchWithJson<DetailedDiagnosisStartPayload>(
     `/api/diagnoses/${diagnosisId}/detail/start`,
-    "상세 진단 시작",
+    "Start detailed diagnosis",
     { method: "POST" },
   );
 
@@ -95,25 +111,47 @@ export const fetchDetailedDiagnosisSession = async (
 ): Promise<DetailedDiagnosisSessionPayload> =>
   fetchWithJson<DetailedDiagnosisSessionPayload>(
     `/api/diagnoses/${diagnosisId}/detail`,
-    "상세 진단 세션 조회",
+    "Fetch detailed diagnosis session",
   );
 
 export const ensureDetailedDiagnosisSession = async (
   diagnosisId: string,
 ): Promise<DetailedDiagnosisStartPayload | DetailedDiagnosisSessionPayload> => {
-  const response = await fetch(buildApiUrl(`/api/diagnoses/${diagnosisId}/detail/start`), {
-    method: "POST",
-  });
+  let lastError: unknown;
 
-  if (response.ok) {
-    return (await response.json()) as DetailedDiagnosisStartPayload;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const response = await fetch(
+      buildApiUrl(`/api/diagnoses/${diagnosisId}/detail/start`),
+      {
+        method: "POST",
+      },
+    );
+
+    if (response.ok) {
+      return (await response.json()) as DetailedDiagnosisStartPayload;
+    }
+
+    if (response.status === 409 || response.status >= 500) {
+      try {
+        return await fetchDetailedDiagnosisSession(diagnosisId);
+      } catch (error) {
+        lastError = error;
+        if (attempt < 4) {
+          await wait(400 + attempt * 200);
+          continue;
+        }
+      }
+    }
+
+    return toJson<DetailedDiagnosisStartPayload>(
+      response,
+      "Start detailed diagnosis",
+    );
   }
 
-  if (response.status === 409) {
-    return fetchDetailedDiagnosisSession(diagnosisId);
-  }
-
-  return toJson<DetailedDiagnosisStartPayload>(response, "상세 진단 시작");
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Start detailed diagnosis failed.");
 };
 
 export const answerDetailedDiagnosisQuestion = async (
@@ -126,7 +164,7 @@ export const answerDetailedDiagnosisQuestion = async (
 ): Promise<DetailedDiagnosisAnswerPayload> =>
   fetchWithJson<DetailedDiagnosisAnswerPayload>(
     `/api/diagnoses/${diagnosisId}/detail/answer`,
-    "상세 진단 답변 제출",
+    "Submit detailed diagnosis answer",
     {
       method: "POST",
       headers: {

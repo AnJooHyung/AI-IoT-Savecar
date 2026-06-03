@@ -1,12 +1,13 @@
 package com.savecar.backend.diagnosis.controller;
 
-import com.savecar.backend.diagnosis.DiagnosisOrchestrationService;
-import com.savecar.backend.diagnosis.ManualDiagnosisStartRejectedException;
+import com.savecar.backend.diagnosis.ManualSymptomDiagnosisService;
 import com.savecar.backend.diagnosis.detail.DetailedDiagnosisConflictException;
 import com.savecar.backend.diagnosis.detail.DetailedDiagnosisService;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisCandidateView;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisQuestionView;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisStartResponse;
+import com.savecar.backend.diagnosis.dto.CauseCandidate;
+import com.savecar.backend.diagnosis.dto.ManualSymptomDiagnosisResponse;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,30 +35,61 @@ class DiagnosesControllerTest {
     private DiagnosisHistoryService diagnosisHistoryService;
 
     @MockBean
-    private DiagnosisOrchestrationService diagnosisOrchestrationService;
-
-    @MockBean
     private DetailedDiagnosisService detailedDiagnosisService;
 
-    @Test
-    void startsManualDiagnosisAndReturnsJobId() throws Exception {
-        when(diagnosisOrchestrationService.handleManualDiagnosisRequest(any()))
-                .thenReturn("manual-job-001");
+    @MockBean
+    private ManualSymptomDiagnosisService manualSymptomDiagnosisService;
 
-        mockMvc.perform(post("/api/diagnoses/manual"))
+    @Test
+    void startsManualDiagnosisAndReturnsStructuredResult() throws Exception {
+        when(manualSymptomDiagnosisService.diagnose(any()))
+                .thenReturn(new ManualSymptomDiagnosisResponse(
+                        "MANUAL_CHECK",
+                        "MANUAL_CHECK",
+                        "burning smell while driving",
+                        "Manual symptom-based diagnosis result.",
+                        List.of(new CauseCandidate(
+                                "exhaust-overheat",
+                                "Exhaust overheat",
+                                82.0,
+                                1,
+                                82,
+                                74,
+                                null,
+                                "Odor matches exhaust heat symptoms.",
+                                List.of("Burning smell"),
+                                List.of("Inspect exhaust area")
+                        )),
+                        List.of("Reduce driving load", "Inspect exhaust area"),
+                        true,
+                        "This is a symptom-based manual diagnosis."
+                ));
+
+        mockMvc.perform(post("/api/diagnoses/manual")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "vehicleId": "DIESEL-001",
+                                  "userSymptom": "burning smell while driving"
+                                }
+                                """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.jobId").value("manual-job-001"))
-                .andExpect(jsonPath("$.status").value("STARTED"));
+                .andExpect(jsonPath("$.diagnosisType").value("MANUAL_CHECK"))
+                .andExpect(jsonPath("$.status").value("MANUAL_CHECK"))
+                .andExpect(jsonPath("$.rankedCauses[0].label").value("Exhaust overheat"));
     }
 
     @Test
-    void returnsConflictWhenManualDiagnosisCannotStart() throws Exception {
-        when(diagnosisOrchestrationService.handleManualDiagnosisRequest(any()))
-                .thenThrow(new ManualDiagnosisStartRejectedException("manual-start-rejected"));
-
-        mockMvc.perform(post("/api/diagnoses/manual").contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").exists());
+    void returnsBadRequestWhenManualDiagnosisPayloadIsInvalid() throws Exception {
+        mockMvc.perform(post("/api/diagnoses/manual")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "vehicleId": "DIESEL-001",
+                                  "userSymptom": ""
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -75,29 +107,30 @@ class DiagnosesControllerTest {
                 "session-1",
                 "diag-1",
                 false,
-                List.of(new DetailedDiagnosisCandidateView("ENGINE_COOLANT_TEMPERATURE", "EngineCoolantTemperature", 48)),
-                List.of(new DetailedDiagnosisCandidateView("COOLING_DEGRADATION", "냉각 성능 저하", 64)),
-                new DetailedDiagnosisQuestionView("q1", "계기판에 냉각수온 경고가 켜져 있나요?", List.of("YES", "NO", "UNKNOWN")),
+                List.of(new DetailedDiagnosisCandidateView("ENGINE_COOLANT_TEMPERATURE", "EngineCoolantTemperature", 48.0, 125.0)),
+                List.of(new DetailedDiagnosisCandidateView("COOLING_DEGRADATION", "Cooling", 84.0, 84.0)),
+                List.of(new DetailedDiagnosisQuestionView("q1", "Has the coolant warning lamp appeared?", List.of("YES", "NO", "UNKNOWN"))),
+                new DetailedDiagnosisQuestionView("q1", "Has the coolant warning lamp appeared?", List.of("YES", "NO", "UNKNOWN")),
                 1,
-                4
+                3
         ));
 
         mockMvc.perform(post("/api/diagnoses/diag-1/detail/start"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value("session-1"))
                 .andExpect(jsonPath("$.diagnosisId").value("diag-1"))
-                .andExpect(jsonPath("$.questionCount").value(4))
+                .andExpect(jsonPath("$.questionCount").value(3))
                 .andExpect(jsonPath("$.currentQuestion.id").value("q1"));
     }
 
     @Test
     void returnsConflictWhenDetailedDiagnosisCannotStart() throws Exception {
         when(detailedDiagnosisService.startSession("diag-1"))
-                .thenThrow(new DetailedDiagnosisConflictException("P 상태에서만 시작할 수 있습니다."));
+                .thenThrow(new DetailedDiagnosisConflictException("Detailed diagnosis can start only when the gear is P."));
 
         mockMvc.perform(post("/api/diagnoses/diag-1/detail/start"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("P 상태에서만 시작할 수 있습니다."));
+                .andExpect(jsonPath("$.message").value("Detailed diagnosis can start only when the gear is P."));
 
         verify(detailedDiagnosisService).startSession("diag-1");
     }

@@ -7,6 +7,6 @@ public record DetailedDiagnosisGptQuestion(
         String id,
         String text,
         List<String> choices,
-        Map<String, Map<String, Double>> answerEffects
+        Map<String, DetailedDiagnosisGptAnswerEffect> answerEffects
 ) {
 }

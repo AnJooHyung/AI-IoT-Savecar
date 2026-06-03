@@ -1,6 +1,6 @@
 package com.savecar.backend.gpt.client;
 
-import com.savecar.backend.diagnosis.detail.DetailedDiagnosisFeatureCatalog;
+import com.savecar.backend.gpt.dto.DetailedDiagnosisGptAnswerEffect;
 import com.savecar.backend.gpt.dto.DetailedDiagnosisGptFinalizeRequest;
 import com.savecar.backend.gpt.dto.DetailedDiagnosisGptFinalizeResponse;
 import com.savecar.backend.gpt.dto.DetailedDiagnosisGptQuestion;
@@ -17,71 +17,56 @@ public class StubDetailedDiagnosisGptClient implements DetailedDiagnosisGptClien
 
     @Override
     public DetailedDiagnosisGptStartResponse startSession(DetailedDiagnosisGptStartRequest request) {
+        String topCode = request.rankedCauses().isEmpty() ? "cooling-degradation" : request.rankedCauses().getFirst().code();
+        String secondCode = request.rankedCauses().size() > 1 ? request.rankedCauses().get(1).code() : topCode;
+
         return new DetailedDiagnosisGptStartResponse(List.of(
                 new DetailedDiagnosisGptQuestion(
                         "q1",
-                        "계기판에 냉각수온 경고가 켜져 있나요?",
+                        "계기판에 냉각수 온도 경고등이 켜지거나 수온이 평소보다 높게 올라간 적이 있나요?",
                         List.of("YES", "NO", "UNKNOWN"),
                         Map.of(
-                                "YES", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_COOLANT_TEMPERATURE, 0.12,
-                                        DetailedDiagnosisFeatureCatalog.VOLTAGE, 0.08
+                                "YES", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, 8, secondCode, 2),
+                                        Map.of("ENGINE_COOLANT_TEMPERATURE", 12.0, "VOLTAGE", 6.0)
                                 ),
-                                "NO", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_COOLANT_TEMPERATURE, -0.06,
-                                        DetailedDiagnosisFeatureCatalog.VOLTAGE, -0.04
+                                "NO", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, -6, secondCode, 1),
+                                        Map.of("ENGINE_COOLANT_TEMPERATURE", -8.0)
                                 ),
-                                "UNKNOWN", Map.of()
+                                "UNKNOWN", new DetailedDiagnosisGptAnswerEffect(Map.of(), Map.of())
                         )
                 ),
                 new DetailedDiagnosisGptQuestion(
                         "q2",
-                        "주행 중 차량 출력이 평소보다 둔하게 느껴졌나요?",
+                        "가속할 때 출력이 둔하거나 엔진 회전수(RPM)가 평소와 다르게 치솟는 느낌이 있었나요?",
                         List.of("YES", "NO", "UNKNOWN"),
                         Map.of(
-                                "YES", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_LOAD, 0.10,
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_RPM, 0.06,
-                                        DetailedDiagnosisFeatureCatalog.FUEL_FLOW_RATE_HOUR, 0.06
+                                "YES", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, 7, secondCode, 3),
+                                        Map.of("ENGINE_LOAD", 9.0, "ENGINE_RPM", 6.0, "FUEL_FLOW_RATE_HOUR", 5.0)
                                 ),
-                                "NO", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_LOAD, -0.04,
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_RPM, -0.03
+                                "NO", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, -4),
+                                        Map.of("ENGINE_LOAD", -6.0, "ENGINE_RPM", -4.0)
                                 ),
-                                "UNKNOWN", Map.of()
+                                "UNKNOWN", new DetailedDiagnosisGptAnswerEffect(Map.of(), Map.of())
                         )
                 ),
                 new DetailedDiagnosisGptQuestion(
                         "q3",
-                        "열기나 배기 쪽 뜨거운 냄새가 평소보다 강하게 느껴졌나요?",
+                        "차량 앞쪽이나 하부에서 열감이 강하게 느껴지거나 타는 냄새가 난 적이 있나요?",
                         List.of("YES", "NO", "UNKNOWN"),
                         Map.of(
-                                "YES", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.TIMING_ADVANCE, 0.12,
-                                        DetailedDiagnosisFeatureCatalog.TURBO_BOOST, 0.10,
-                                        DetailedDiagnosisFeatureCatalog.FUEL_FLOW_RATE_HOUR, 0.08
+                                "YES", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, 6, secondCode, 4),
+                                        Map.of("TURBO_BOOST", 8.0, "FUEL_FLOW_RATE_HOUR", 6.0)
                                 ),
-                                "NO", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.TIMING_ADVANCE, -0.06,
-                                        DetailedDiagnosisFeatureCatalog.TURBO_BOOST, -0.05,
-                                        DetailedDiagnosisFeatureCatalog.FUEL_FLOW_RATE_HOUR, -0.04
+                                "NO", new DetailedDiagnosisGptAnswerEffect(
+                                        Map.of(topCode, -5),
+                                        Map.of("TURBO_BOOST", -6.0)
                                 ),
-                                "UNKNOWN", Map.of()
-                        )
-                ),
-                new DetailedDiagnosisGptQuestion(
-                        "q4",
-                        "라이트 밝기 저하나 전기 장치 반응 지연이 있었나요?",
-                        List.of("YES", "NO", "UNKNOWN"),
-                        Map.of(
-                                "YES", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.VOLTAGE, 0.16,
-                                        DetailedDiagnosisFeatureCatalog.ENGINE_COOLANT_TEMPERATURE, 0.05
-                                ),
-                                "NO", Map.of(
-                                        DetailedDiagnosisFeatureCatalog.VOLTAGE, -0.08
-                                ),
-                                "UNKNOWN", Map.of()
+                                "UNKNOWN", new DetailedDiagnosisGptAnswerEffect(Map.of(), Map.of())
                         )
                 )
         ));
@@ -89,34 +74,18 @@ public class StubDetailedDiagnosisGptClient implements DetailedDiagnosisGptClien
 
     @Override
     public DetailedDiagnosisGptFinalizeResponse finalizeSession(DetailedDiagnosisGptFinalizeRequest request) {
-        String topScenario = request.scenarioCandidates().isEmpty()
-                ? DetailedDiagnosisFeatureCatalog.COOLING
-                : request.scenarioCandidates().get(0).code();
-        return switch (topScenario) {
-            case DetailedDiagnosisFeatureCatalog.EXHAUST -> new DetailedDiagnosisGptFinalizeResponse(
-                    "배기/촉매 과열 가능성이 높습니다.",
-                    "점화 시기, 터보 부스트, 연료 유량 관련 이상 징후가 함께 확인되었습니다.",
-                    List.of(
-                            "고열 경고가 반복되면 즉시 주행을 줄이고 점검을 받으세요.",
-                            "배기 계통과 센서 상태를 우선 점검하세요."
-                    ),
-                    "배기/촉매 계통 점검 기준 약 20만~60만원"
-            );
-            case DetailedDiagnosisFeatureCatalog.COOLING -> new DetailedDiagnosisGptFinalizeResponse(
-                    "냉각 성능 저하 가능성이 높습니다.",
-                    "냉각수 온도와 전압 관련 징후가 함께 나타나 냉각 계통 점검이 필요합니다.",
-                    List.of(
-                            "냉각수 잔량과 누수 여부를 먼저 확인하세요.",
-                            "고온 경고가 반복되면 즉시 정비소 점검을 받으세요."
-                    ),
-                    "냉각 계통 점검 기준 약 10만~40만원"
-            );
-            default -> new DetailedDiagnosisGptFinalizeResponse(
-                    "추가 점검이 필요합니다.",
-                    "수집된 정보만으로는 원인 확정이 어렵습니다.",
-                    List.of("정비소에서 추가 점검을 권장합니다."),
-                    "점검 항목에 따라 비용이 달라질 수 있습니다."
-            );
-        };
+        String label = request.rankedCauses().isEmpty() ? "추가 점검 필요" : request.rankedCauses().getFirst().label();
+        return new DetailedDiagnosisGptFinalizeResponse(
+                label + "를 우선 확인하는 것이 좋습니다.",
+                "질문 응답과 현재 점수 변화를 기준으로 우선 점검 대상을 정리했습니다.",
+                List.of(
+                        "즉시 확인: 계기판 경고등 점등 여부와 냄새, 연기, 과열 징후를 먼저 확인하세요.",
+                        "주행 확인: 증상이 언제 발생하는지, 가속 시 출력 저하나 RPM 변화가 있는지 기록하세요.",
+                        "냉각계 점검: 냉각수 잔량, 라디에이터 팬 동작, 누수 흔적을 점검하세요.",
+                        "흡기·배기 점검: 터보 호스, 배기계 연결부, 막힘 또는 누설 여부를 확인하세요.",
+                        "정비소 점검: 반복되면 센서 로그와 함께 전문 정비소 점검을 받으세요."
+                ),
+                "점검 범위와 부품 상태에 따라 비용이 달라질 수 있습니다."
+        );
     }
 }

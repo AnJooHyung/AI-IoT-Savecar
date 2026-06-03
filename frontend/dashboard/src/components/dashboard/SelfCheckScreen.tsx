@@ -16,6 +16,9 @@ type SelfCheckScreenProps = {
   onAnswer: (questionId: string, answer: ChecklistAnswer) => void;
 };
 
+const toPredictedLabel = (value: string) =>
+  value.startsWith("AI 예측 ") ? value : `AI 예측 ${value}`;
+
 export const SelfCheckScreen = ({
   diagnosis,
   currentQuestionIndex,
@@ -31,12 +34,14 @@ export const SelfCheckScreen = ({
     "evidence",
   );
   const showingEvidence = activeInsight === "evidence";
+  const primaryCause = diagnosis.causes[0];
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
-          WATCH | {diagnosis.title} 이상 가능성 {diagnosis.anomalyProbability}%
+          WATCH | {toPredictedLabel(diagnosis.title)} | AI 예측 심각도{" "}
+          {primaryCause?.severityScore ?? diagnosis.anomalyProbability}
         </p>
       </div>
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">
@@ -47,12 +52,16 @@ export const SelfCheckScreen = ({
                 {showingEvidence ? "감지 근거" : "원인 후보 분석"}
               </p>
               <h3 className="mt-2 font-display text-2xl text-zinc-50">
-                {showingEvidence ? "센서 이상 징후" : "AI 원인 후보 분석"}
+                {showingEvidence
+                  ? "센서 이상 징후 순위"
+                  : "AI 원인 후보 분석"}
               </h3>
             </div>
             <button
               type="button"
-              aria-label={showingEvidence ? "원인 후보 보기" : "감지 근거 보기"}
+              aria-label={
+                showingEvidence ? "원인 후보 분석 보기" : "센서 이상 징후 보기"
+              }
               onClick={() =>
                 setActiveInsight(showingEvidence ? "causes" : "evidence")
               }
@@ -77,10 +86,7 @@ export const SelfCheckScreen = ({
                 className="h-full"
               >
                 {showingEvidence ? (
-                  <EvidenceList
-                    evidence={diagnosis.evidence}
-                    fallbackMessage="감지 근거 정보를 아직 받지 못했습니다. 상세 진단 데이터가 도착한 뒤 다시 확인해 주세요."
-                  />
+                  <EvidenceList evidence={diagnosis.evidence} />
                 ) : (
                   <CauseRanking causes={diagnosis.causes} />
                 )}
