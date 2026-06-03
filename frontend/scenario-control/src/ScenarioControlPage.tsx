@@ -3,17 +3,11 @@ import type { FormEvent, ReactNode } from 'react'
 import {
   applyFaultScenarioSelection,
   applyGearSelection,
-  applySymptomSelection,
-  applyTriggerModeSelection,
   buildControlPayload,
   defaultControlState,
   faultScenarioDefinitions,
-  symptomDefinitions,
-  triggerModeDefinitions,
   type FaultScenarioDefinition,
   type Gear,
-  type SymptomDefinition,
-  type TriggerModeDefinition,
 } from './scenario-control'
 import './App.css'
 
@@ -82,89 +76,12 @@ function HeatIcon() {
   )
 }
 
-function SmokeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M8 20c-2-1.5-2-4 0-5.5" />
-      <path d="M12 20c-2-1.8-2-4.7 0-6.5" />
-      <path d="M16 20c-2-2.1-2-5.2 0-7.5" />
-    </svg>
-  )
-}
-
-function FlameIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M12 3c1 3-1 4.5-1 6.8 0 1.2.8 2.2 2 2.2 1.4 0 2-1.3 2-2.8 2.3 1.6 4 4 4 6.8A7 7 0 1 1 8.6 8.7c.3 1.3 1.3 2.3 2.6 2.3 1.6 0 2.8-1.4 2.8-3.2 0-1.7-.7-3.2-2-4.8Z" />
-    </svg>
-  )
-}
-
-function VibrationIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M3 13h2l2-4 4 8 2-4h3l2-3 2 6h1" />
-    </svg>
-  )
-}
-
-function NoiseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M4 10h4l5-4v12l-5-4H4Z" />
-      <path d="M17 9a4 4 0 0 1 0 6" />
-      <path d="M19.5 6.5a7 7 0 0 1 0 11" />
-    </svg>
-  )
-}
-
-function SlowCarIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M5 15V9.8A1.8 1.8 0 0 1 6.4 8l1.5-.3 1.1-2A1.8 1.8 0 0 1 10.6 5h2.8a1.8 1.8 0 0 1 1.6.8l1.1 2 1.5.3A1.8 1.8 0 0 1 19 9.8V15" />
-      <path d="M7 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" />
-      <path d="M2 12h3M20 12h2M20 8l2-2" />
-    </svg>
-  )
-}
-
-function AutoDetectIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M12 5v14" />
-      <path d="M7 10a5 5 0 0 0 0 4" />
-      <path d="M17 10a5 5 0 0 1 0 4" />
-      <path d="M3 12a9 9 0 0 1 18 0" />
-      <circle cx="12" cy="12" r="1.5" />
-    </svg>
-  )
-}
-
-function ManualRequestIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <circle cx="12" cy="8" r="3.2" />
-      <path d="M6.5 19a5.5 5.5 0 0 1 11 0" />
-    </svg>
-  )
-}
-
 function LayersIcon() {
   return (
     <svg viewBox="0 0 24 24" className="action-button__icon">
       <path d="m12 5 8 4-8 4-8-4 8-4Z" />
       <path d="m4 13 8 4 8-4" />
       <path d="m4 17 8 4 8-4" />
-    </svg>
-  )
-}
-
-function NoteIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon__svg">
-      <path d="M8 4h8l4 4v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
-      <path d="M16 4v4h4" />
-      <path d="M9 12h6M9 16h4" />
     </svg>
   )
 }
@@ -199,99 +116,7 @@ function FaultScenarioCard({
           {scenario.chip}
         </span>
       </span>
-      {selected ? <StatusCheckIcon /> : null}
-    </button>
-  )
-}
-
-function SymptomCard({
-  symptom,
-  selected,
-  onClick,
-}: {
-  symptom: SymptomDefinition
-  selected: boolean
-  onClick: () => void
-}) {
-  const iconMap: Record<SymptomDefinition['id'], ReactNode> = {
-    EXHAUST_SMELL: <SmokeIcon />,
-    BURNING_SMELL: <FlameIcon />,
-    VIBRATION: <VibrationIcon />,
-    NOISE: <NoiseIcon />,
-    POOR_ACCELERATION: <SlowCarIcon />,
-  }
-
-  return (
-    <button
-      type="button"
-      className={`symptom-card${selected ? ' symptom-card--selected' : ''}`}
-      aria-label={symptom.label}
-      onClick={onClick}
-    >
-      <span className={`card-icon card-icon--${symptom.accent}`}>{iconMap[symptom.id]}</span>
-      <span className="symptom-card__label">{symptom.label}</span>
-      {selected ? <StatusCheckIcon /> : null}
-    </button>
-  )
-}
-
-function SymptomOptionalCard({
-  selected,
-  disabled,
-  onClick,
-}: {
-  selected: boolean
-  disabled: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className={`symptom-optional-card${selected ? ' symptom-optional-card--selected' : ''}`}
-      aria-label="선택 안 함"
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <span className="card-icon card-icon--slate">
-        <NoteIcon />
-      </span>
-      <span className="symptom-optional-card__content">
-        <span className="symptom-optional-card__label">선택 안 함</span>
-        <span className="symptom-optional-card__description">
-          AUTO_DETECT에서는 운전자 증상 없이도 자동 감지가 가능합니다.
-        </span>
-      </span>
-      {selected ? <StatusCheckIcon /> : null}
-    </button>
-  )
-}
-
-function TriggerModeCard({
-  mode,
-  selected,
-  onClick,
-}: {
-  mode: TriggerModeDefinition
-  selected: boolean
-  onClick: () => void
-}) {
-  const icon = mode.id === 'AUTO_DETECT' ? <AutoDetectIcon /> : <ManualRequestIcon />
-
-  return (
-    <button
-      type="button"
-      className={`trigger-card${selected ? ' trigger-card--selected' : ''}`}
-      aria-label={mode.label}
-      onClick={onClick}
-    >
-      <span className="card-icon card-icon--blue">{icon}</span>
-      <span className="trigger-card__content">
-        <span className={`trigger-card__label${selected ? ' trigger-card__label--selected' : ''}`}>
-          {mode.label}
-        </span>
-        <span className="trigger-card__description">{mode.description}</span>
-      </span>
-      {selected ? <StatusCheckIcon /> : <span className="trigger-card__radio" aria-hidden="true" />}
+      {selected ? <StatusCheckIcon /> : <span className="fault-card__radio" aria-hidden="true" />}
     </button>
   )
 }
@@ -306,7 +131,6 @@ export function ScenarioControlPage() {
   })
 
   const payload = useMemo(() => buildControlPayload(formState), [formState])
-  const isManualRequest = formState.triggerMode === 'MANUAL_REQUEST'
 
   useEffect(() => {
     let active = true
@@ -336,7 +160,8 @@ export function ScenarioControlPage() {
     }
   }, [])
 
-  async function sendControl(message: string) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     setIsSubmitting(true)
     setSubmitState({ type: 'idle', message: '' })
 
@@ -364,7 +189,7 @@ export function ScenarioControlPage() {
       setConnectionState('connected')
       setSubmitState({
         type: 'success',
-        message,
+        message: '시나리오 적용 완료',
       })
     } catch (error) {
       setConnectionState('disconnected')
@@ -379,18 +204,6 @@ export function ScenarioControlPage() {
       window.clearTimeout(timeoutId)
       setIsSubmitting(false)
     }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (isManualRequest && payload.symptoms.length === 0) {
-      setSubmitState({
-        type: 'error',
-        message: '운전자 체감 이상을 선택해주세요.',
-      })
-      return
-    }
-    await sendControl('시나리오 적용 완료')
   }
 
   const connectionLabel =
@@ -415,81 +228,30 @@ export function ScenarioControlPage() {
         </div>
       </header>
 
-      <form className="scenario-form" onSubmit={handleSubmit}>
-        <section className="top-grid">
-          <div className="section-card">
-            <SectionTitle
-              order={1}
-              title="고장 시나리오 선택"
-              caption="선택한 고장 시나리오에 따라 시뮬레이터 센서값이 변경됩니다."
-            />
-            <div className="fault-grid">
-              {faultScenarioDefinitions.map((scenario) => (
-                <FaultScenarioCard
-                  key={scenario.id}
-                  scenario={scenario}
-                  selected={scenario.id === formState.faultScenarioId}
-                  onClick={() =>
-                    setFormState((current) => applyFaultScenarioSelection(current, scenario.id))
-                  }
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="section-card section-card--aside">
-            <SectionTitle
-              order={2}
-              title="운전자 체감 이상 기록"
-              caption="진단 요청 시 함께 전달되는 증상 정보입니다. 센서값을 직접 바꾸는 값이 아니라 설명용 metadata입니다."
-            />
-            <SymptomOptionalCard
-              selected={formState.symptomId === null}
-              disabled={isManualRequest}
-              onClick={() => setFormState((current) => applySymptomSelection(current, null))}
-            />
-            <div className="symptom-grid">
-              {symptomDefinitions.map((symptom) => (
-                <SymptomCard
-                  key={symptom.id}
-                  symptom={symptom}
-                  selected={symptom.id === formState.symptomId}
-                  onClick={() =>
-                    setFormState((current) => applySymptomSelection(current, symptom.id))
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-
+      <form className="scenario-form scenario-form--linear" onSubmit={handleSubmit}>
         <section className="section-card">
-          <SectionTitle order={3} title="진단 시작 방식" />
-          <div className="trigger-grid">
-            {triggerModeDefinitions.map((mode) => (
-              <TriggerModeCard
-                key={mode.id}
-                mode={mode}
-                selected={mode.id === formState.triggerMode}
+          <SectionTitle
+            order={1}
+            title="고장 시나리오 선택"
+            caption="선택한 고장 시나리오에 따라 시뮬레이터 센서값이 변경됩니다."
+          />
+          <div className="fault-grid fault-grid--stacked">
+            {faultScenarioDefinitions.map((scenario) => (
+              <FaultScenarioCard
+                key={scenario.id}
+                scenario={scenario}
+                selected={scenario.id === formState.faultScenarioId}
                 onClick={() =>
-                  setFormState((current) => applyTriggerModeSelection(current, mode.id))
+                  setFormState((current) => applyFaultScenarioSelection(current, scenario.id))
                 }
               />
             ))}
           </div>
-          <div className="trigger-guide">
-            <p className="trigger-guide__text">
-              <strong>AUTO_DETECT</strong>는 센서 데이터를 10초마다 자동 전송합니다.
-            </p>
-            <p className="trigger-guide__text">
-              <strong>MANUAL_REQUEST</strong>는 운전자가 느낀 증상을 함께 전달하는 요청이며,
-              별도 수동 진단 엔진이나 별도 manual trigger를 만들지 않습니다.
-            </p>
-          </div>
         </section>
 
         <section className="section-card">
-          <SectionTitle order={4} title="주행 조건 설정" caption="시뮬레이터에 적용될 현재 주행 조건" />
+          <SectionTitle order={2} title="주행 조건 설정" />
+
           <div className="slider-group">
             <label className="slider-row">
               <span className="slider-row__label">Throttle</span>
@@ -499,16 +261,16 @@ export function ScenarioControlPage() {
                 type="range"
                 min="0"
                 max="100"
-                style={{ ['--fill' as string]: `${formState.throttle}%` }}
-                value={formState.throttle}
+                style={{ ['--fill' as string]: `${formState.accelerator}%` }}
+                value={formState.accelerator}
                 onChange={(event) =>
                   setFormState((current) => ({
                     ...current,
-                    throttle: Number(event.target.value),
+                    accelerator: Number(event.target.value),
                   }))
                 }
               />
-              <span className="slider-row__value">{formState.throttle}%</span>
+              <span className="slider-row__value">{formState.accelerator}%</span>
             </label>
 
             <label className="slider-row">
