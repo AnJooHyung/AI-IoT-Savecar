@@ -46,6 +46,7 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
     private static final String SCENARIO_EXHAUST = "EXHAUST_CATALYST_OVERHEAT";
     private static final String SCENARIO_COOLING = "COOLING_DEGRADATION";
     private static final double WATCH_THRESHOLD = 0.40;
+    private static final double PASSIVE_WATCH_THRESHOLD = 0.60;
 
     private static final String FEATURE_COOLANT = "enginecoolanttemperaturec";
     private static final String FEATURE_ENGINE_LOAD = "engineload";
@@ -137,7 +138,7 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
         double anomalyRatio = prediction.windowError() / safeThreshold(prediction.windowThreshold());
         boolean anomalyTriggered = prediction.isAnomaly()
                 || anomalyRatio >= localAnomalyRatioThreshold
-                || !normalized.problemFeatures().isEmpty();
+                || (request.scenarioActive() && !normalized.problemFeatures().isEmpty());
 
         if (!anomalyTriggered) {
             return new DiagnosisEvaluation(
@@ -155,7 +156,7 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
                 ? new ScenarioScore(SCENARIO_EXHAUST, exhaustScore)
                 : new ScenarioScore(SCENARIO_COOLING, coolingScore);
 
-        if (topScenario.score() < WATCH_THRESHOLD) {
+        if (!shouldPromoteToWatch(request, normalized, anomalyRatio, topScenario)) {
             return new DiagnosisEvaluation(
                     normalResult(request, buildAiEvidence(normalized, 3)),
                     List.copyOf(prediction.problemFeatures()),
@@ -356,6 +357,28 @@ public class PythonProcessDiagnosisClient implements DiagnosisClient {
                 0.88,
                 buildFallbackEvidence(request, scenario)
         );
+    }
+
+    private boolean shouldPromoteToWatch(
+            AiDiagnosisRequest request,
+            NormalizedPrediction prediction,
+            double anomalyRatio,
+            ScenarioScore topScenario
+    ) {
+        double threshold = request.scenarioActive() ? WATCH_THRESHOLD : PASSIVE_WATCH_THRESHOLD;
+        if (topScenario.score() < threshold) {
+            return false;
+        }
+
+        if (SCENARIO_EXHAUST.equals(topScenario.scenario()) && !hasExhaustDiscriminator(prediction)) {
+            return false;
+        }
+
+        if (!request.scenarioActive()) {
+            return prediction.raw().isAnomaly() || anomalyRatio >= Math.max(localAnomalyRatioThreshold, 0.20);
+        }
+
+        return true;
     }
 
     private List<EvidenceItem> buildFallbackEvidence(AiDiagnosisRequest request, String scenario) {

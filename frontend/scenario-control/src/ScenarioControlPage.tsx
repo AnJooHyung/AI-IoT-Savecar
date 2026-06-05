@@ -18,6 +18,13 @@ type SubmitState =
 
 type ConnectionState = 'checking' | 'connected' | 'disconnected'
 
+type FastApiValidationError = {
+  detail?: Array<{
+    loc?: Array<string | number>
+    msg?: string
+  }>
+}
+
 const gearOptions: Gear[] = ['P', 'R', 'N', 'D']
 const SIMULATOR_BASE_URL = (
   import.meta.env.VITE_SIMULATOR_BASE_URL ||
@@ -121,6 +128,31 @@ function FaultScenarioCard({
   )
 }
 
+const toValidationMessage = (body: FastApiValidationError, status: number) => {
+  if (!Array.isArray(body.detail) || body.detail.length === 0) {
+    return `제어 요청 거부 (${status})`
+  }
+
+  const firstError = body.detail[0]
+  const field = firstError.loc?.[firstError.loc.length - 1]
+  const fieldLabel =
+    field === 'vehicleId'
+      ? 'vehicleId'
+      : field === 'throttle'
+        ? 'throttle'
+        : field === 'brake'
+          ? 'brake'
+          : field === 'gear'
+            ? 'gear'
+            : field === 'faultScenarioId'
+              ? 'faultScenarioId'
+              : typeof field === 'string'
+                ? field
+                : '요청 필드'
+
+  return `${fieldLabel} 검증 실패: ${firstError.msg ?? `제어 요청 거부 (${status})`}`
+}
+
 export function ScenarioControlPage() {
   const [formState, setFormState] = useState(defaultControlState)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -179,9 +211,18 @@ export function ScenarioControlPage() {
       })
 
       if (!response.ok) {
+        let message = `제어 요청 거부 (${response.status})`
+
+        try {
+          const errorBody = (await response.json()) as FastApiValidationError
+          message = toValidationMessage(errorBody, response.status)
+        } catch {
+          // keep fallback message
+        }
+
         setSubmitState({
           type: 'error',
-          message: `제어 요청 거부 (${response.status})`,
+          message,
         })
         return
       }
@@ -210,7 +251,7 @@ export function ScenarioControlPage() {
     connectionState === 'connected'
       ? '시뮬레이터 연결됨'
       : connectionState === 'disconnected'
-        ? '시뮬레이터 연결 안 됨'
+        ? '시뮬레이터 연결 끊김'
         : '시뮬레이터 확인 중'
 
   return (
@@ -261,16 +302,16 @@ export function ScenarioControlPage() {
                 type="range"
                 min="0"
                 max="100"
-                style={{ ['--fill' as string]: `${formState.accelerator}%` }}
-                value={formState.accelerator}
+                style={{ ['--fill' as string]: `${formState.throttle}%` }}
+                value={formState.throttle}
                 onChange={(event) =>
                   setFormState((current) => ({
                     ...current,
-                    accelerator: Number(event.target.value),
+                    throttle: Number(event.target.value),
                   }))
                 }
               />
-              <span className="slider-row__value">{formState.accelerator}%</span>
+              <span className="slider-row__value">{formState.throttle}%</span>
             </label>
 
             <label className="slider-row">

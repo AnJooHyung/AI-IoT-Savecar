@@ -1,11 +1,11 @@
 import type { CauseCandidate } from "../../types/diagnosis";
+import {
+  formatSeverityLabel,
+} from "../../utils/diagnosisDisplay";
 
 type CauseRankingProps = {
   causes: CauseCandidate[];
 };
-
-const toPredictedLabel = (value: string) =>
-  value.startsWith("AI 예측 ") ? value : `AI 예측 ${value}`;
 
 export const CauseRanking = ({ causes }: CauseRankingProps) => (
   <div className="space-y-3">
@@ -20,9 +20,7 @@ export const CauseRanking = ({ causes }: CauseRankingProps) => (
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/6 text-xs text-zinc-300">
                 {cause.rank ?? index + 1}
               </div>
-              <p className="text-sm text-zinc-100">
-                {toPredictedLabel(cause.name)}
-              </p>
+              <p className="text-sm text-zinc-100">{cause.name}</p>
             </div>
             {cause.reason ? (
               <p className="mt-3 text-xs leading-6 text-zinc-400">
@@ -35,7 +33,7 @@ export const CauseRanking = ({ causes }: CauseRankingProps) => (
               AI 예측 점수 {Math.round(cause.priorityScore ?? cause.score)}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              AI 예측 심각도 {Math.round(cause.severityScore ?? cause.score)}
+              AI 예측 심각도 {formatSeverityLabel(cause.severityScore ?? cause.score)}
             </p>
           </div>
         </div>

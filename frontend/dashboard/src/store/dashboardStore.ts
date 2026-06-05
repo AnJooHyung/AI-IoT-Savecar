@@ -157,6 +157,10 @@ const shouldPersistDiagnosisInHistory = (
     return true;
   }
 
+  if (diagnosis.status === 'NORMAL') {
+    return false;
+  }
+
   const autoHistory = history.filter((item) => item.triggerType === 'AUTO');
   const latestAuto = autoHistory[0];
 
@@ -173,10 +177,6 @@ const shouldPersistDiagnosisInHistory = (
 
   if (latestAuto.status !== diagnosis.status) {
     return true;
-  }
-
-  if (diagnosis.status === 'NORMAL') {
-    return false;
   }
 
   const latestAutoWatch = autoHistory.find((item) => item.status === 'WATCH');

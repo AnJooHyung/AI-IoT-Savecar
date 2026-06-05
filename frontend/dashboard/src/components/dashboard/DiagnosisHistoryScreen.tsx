@@ -2,14 +2,18 @@ import { ChevronLeft, Clock3, ShieldAlert, ShieldCheck } from "lucide-react";
 import type {
   DiagnosisRecordDetail,
   DiagnosisRecordSummary,
+  ManualDiagnosisViewModel,
 } from "../../types/diagnosis";
+import { formatSeverityLabel } from "../../utils/diagnosisDisplay";
 import { ActionButton } from "../common/ActionButton";
+import { ManualResultGuideScreen } from "./ManualResultGuideScreen";
 import { ResultGuideScreen } from "./ResultGuideScreen";
 
 type DiagnosisHistoryScreenProps = {
   history: DiagnosisRecordSummary[];
   selectedDiagnosisId: string | null;
   selectedDiagnosis: DiagnosisRecordDetail | null;
+  selectedManualDiagnosis: ManualDiagnosisViewModel | null;
   loading: boolean;
   onBack: () => void;
   onSelectDiagnosis: (item: DiagnosisRecordSummary) => void;
@@ -24,13 +28,11 @@ const formatDetectedAt = (value: string) =>
     minute: "2-digit",
   }).format(new Date(value));
 
-const toPredictedLabel = (value: string) =>
-  value.startsWith("AI 예측 ") ? value : `AI 예측 ${value}`;
-
 export const DiagnosisHistoryScreen = ({
   history,
   selectedDiagnosisId,
   selectedDiagnosis,
+  selectedManualDiagnosis,
   loading,
   onBack,
   onSelectDiagnosis,
@@ -74,8 +76,6 @@ export const DiagnosisHistoryScreen = ({
                 primaryCause?.severityScore ??
                 primaryCause?.score ??
                 item.anomalyProbability;
-              const displayTitle =
-                item.status === "WATCH" ? toPredictedLabel(item.title) : item.title;
 
               return (
                 <button
@@ -94,25 +94,23 @@ export const DiagnosisHistoryScreen = ({
                         <Clock3 size={13} />
                         <span>{formatDetectedAt(item.detectedAt)}</span>
                       </div>
-                      <p className="text-base text-zinc-50">{displayTitle}</p>
+                      <p className="text-base text-zinc-50">{item.title}</p>
                       <p className="text-sm text-zinc-400">{item.message}</p>
                     </div>
                     <div className="space-y-3 text-right">
                       <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-1 text-[11px] tracking-[0.18em] text-zinc-200">
-                        {reviewed ? (
-                          <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                        <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                          {reviewed ? (
                             <ShieldCheck size={13} className="text-emerald-100" />
-                          </span>
-                        ) : (
-                          <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                          ) : (
                             <ShieldAlert size={13} className="text-amber-100" />
-                          </span>
-                        )}
+                          )}
+                        </span>
                         {reviewed ? "확인 완료" : "미확인"}
                       </span>
-                      {item.status === "WATCH" ? (
+                      {item.triggerType === "AUTO" && item.status === "WATCH" ? (
                         <p className="text-sm text-amber-100">
-                          AI 예측 심각도 {Math.round(severityScore)}
+                          AI 예측 심각도 {formatSeverityLabel(severityScore)}
                         </p>
                       ) : null}
                     </div>
@@ -126,7 +124,15 @@ export const DiagnosisHistoryScreen = ({
     </section>
 
     <div className="min-h-0">
-      {selectedDiagnosis ? (
+      {selectedManualDiagnosis ? (
+        <ManualResultGuideScreen
+          result={selectedManualDiagnosis}
+          primaryActionLabel="대시보드로"
+          onPrimaryAction={onBack}
+          secondaryActionLabel="정비 예약"
+          onSecondaryAction={onReserve}
+        />
+      ) : selectedDiagnosis ? (
         <ResultGuideScreen
           diagnosis={selectedDiagnosis}
           primaryActionLabel="대시보드로"

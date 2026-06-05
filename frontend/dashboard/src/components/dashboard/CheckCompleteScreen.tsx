@@ -1,5 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
 import type { DiagnosisRecordDetail } from "../../types/diagnosis";
+import { formatSeverityLabel } from "../../utils/diagnosisDisplay";
 import { ActionButton } from "../common/ActionButton";
 import { GlassPanel } from "../layout/GlassPanel";
 
@@ -32,7 +33,9 @@ export const CheckCompleteScreen = ({
           </p>
           <p className="text-2xl text-amber-100">
             {diagnosis.title} | AI 예측 심각도{" "}
-            {primaryCause?.severityScore ?? diagnosis.anomalyProbability}
+            {formatSeverityLabel(
+              primaryCause?.severityScore ?? diagnosis.anomalyProbability,
+            )}
           </p>
         </div>
         <ActionButton onClick={onShowResult}>분석 결과 보기</ActionButton>

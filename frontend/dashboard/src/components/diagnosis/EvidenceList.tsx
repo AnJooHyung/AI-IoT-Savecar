@@ -5,12 +5,9 @@ type EvidenceListProps = {
   fallbackMessage?: string;
 };
 
-const toEvidenceValue = (value: string) =>
-  /^\d+$/.test(value) ? `${value}위` : value;
-
 export const EvidenceList = ({
   evidence,
-  fallbackMessage = "센서 이상 징후 정보를 아직 받지 못했습니다. 상세 진단 데이터가 적용되면 다시 확인해 주세요.",
+  fallbackMessage = "센서 이상 징후 정보를 아직 받지 못했습니다. 상세진단 결과가 반영되면 다시 확인해 주세요.",
 }: EvidenceListProps) => {
   if (evidence.length === 0) {
     return (
@@ -37,9 +34,7 @@ export const EvidenceList = ({
               ) : null}
             </div>
             <div className="text-right">
-              <p className="text-sm text-amber-100">
-                {toEvidenceValue(item.value)}
-              </p>
+              <p className="text-sm text-amber-100">{item.value}</p>
               {item.normalRange ? (
                 <p className="mt-1 text-xs text-zinc-500">{item.normalRange}</p>
               ) : null}
