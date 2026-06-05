@@ -5,6 +5,9 @@ import type {
   ChecklistAnswer,
   DiagnosisRecordDetail,
 } from "../../types/diagnosis";
+import {
+  formatSeverityLabel,
+} from "../../utils/diagnosisDisplay";
 import { CauseRanking } from "../diagnosis/CauseRanking";
 import { EvidenceList } from "../diagnosis/EvidenceList";
 import { SelfCheckCard } from "../diagnosis/SelfCheckCard";
@@ -15,9 +18,6 @@ type SelfCheckScreenProps = {
   currentQuestionIndex: number;
   onAnswer: (questionId: string, answer: ChecklistAnswer) => void;
 };
-
-const toPredictedLabel = (value: string) =>
-  value.startsWith("AI 예측 ") ? value : `AI 예측 ${value}`;
 
 export const SelfCheckScreen = ({
   diagnosis,
@@ -40,8 +40,10 @@ export const SelfCheckScreen = ({
     <div className="flex h-full min-h-0 flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
-          WATCH | {toPredictedLabel(diagnosis.title)} | AI 예측 심각도{" "}
-          {primaryCause?.severityScore ?? diagnosis.anomalyProbability}
+          WATCH | {diagnosis.title} | AI 예측 심각도{" "}
+          {formatSeverityLabel(
+            primaryCause?.severityScore ?? diagnosis.anomalyProbability,
+          )}
         </p>
       </div>
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[1fr_0.78fr]">

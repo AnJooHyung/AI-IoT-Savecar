@@ -1,6 +1,10 @@
 import { AlertTriangle } from "lucide-react";
 import type { DiagnosisRecordDetail } from "../../types/diagnosis";
 import type { LightTelemetry, VehicleStatus } from "../../types/telemetry";
+import {
+  formatSeverityLabel,
+  normalizeDiagnosisLabel,
+} from "../../utils/diagnosisDisplay";
 import { ActionButton } from "../common/ActionButton";
 import { DrivingCluster } from "../cluster/DrivingCluster";
 import { GlassPanel } from "../layout/GlassPanel";
@@ -13,9 +17,6 @@ type WatchAlertScreenProps = {
   onProceed: () => void;
 };
 
-const normalizeDiagnosisLabel = (value: string) =>
-  value.replace(/배기-촉매-과열/g, "배기/촉매 과열");
-
 export const WatchAlertScreen = ({
   telemetry,
   status,
@@ -25,6 +26,9 @@ export const WatchAlertScreen = ({
 }: WatchAlertScreenProps) => {
   const canStartSelfCheck = telemetry.gear === "P";
   const primaryCause = diagnosis.causes[0];
+  const severityLabel = formatSeverityLabel(
+    primaryCause?.severityScore ?? diagnosis.anomalyProbability,
+  );
 
   return (
     <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
@@ -45,7 +49,7 @@ export const WatchAlertScreen = ({
           <div className="space-y-4 rounded-[24px] border border-amber-100/10 bg-black/10 p-5">
             <p className="text-2xl text-amber-100">
               {normalizeDiagnosisLabel(diagnosis.title)} | AI 예측 심각도{" "}
-              {primaryCause?.severityScore ?? diagnosis.anomalyProbability}
+              {severityLabel}
             </p>
             <p className="text-sm leading-7 text-zinc-200">
               {diagnosis.message}
@@ -55,14 +59,12 @@ export const WatchAlertScreen = ({
                 <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-3">
                   <p className="text-zinc-400">AI 예측 점수</p>
                   <p className="mt-2 text-amber-100">
-                    {primaryCause.priorityScore ?? primaryCause.score}
+                    {Math.round(primaryCause.priorityScore ?? primaryCause.score)}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-3">
                   <p className="text-zinc-400">AI 예측 심각도</p>
-                  <p className="mt-2 text-amber-100">
-                    {primaryCause.severityScore ?? primaryCause.score}
-                  </p>
+                  <p className="mt-2 text-amber-100">{severityLabel}</p>
                 </div>
               </div>
             ) : null}

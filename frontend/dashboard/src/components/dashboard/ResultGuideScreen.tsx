@@ -1,4 +1,5 @@
 import type { DiagnosisRecordDetail } from "../../types/diagnosis";
+import { formatSeverityLabel } from "../../utils/diagnosisDisplay";
 import { ActionButton } from "../common/ActionButton";
 import { EvidenceChips } from "../diagnosis/EvidenceChips";
 import { ResultCard } from "../diagnosis/ResultCard";
@@ -11,9 +12,6 @@ type ResultGuideScreenProps = {
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
 };
-
-const toEvidenceValue = (value: string) =>
-  /^\d+$/.test(value) ? `${value}위` : value;
 
 export const ResultGuideScreen = ({
   diagnosis,
@@ -46,8 +44,8 @@ export const ResultGuideScreen = ({
                   차량 상태가 정상 범위입니다. 평소처럼 주행해도 무방합니다.
                 </p>
                 <p className="mt-3 text-sm leading-6 text-zinc-400">
-                  최근 진단 기준으로 특이 이상은 확인되지 않았습니다. 동일한
-                  증상이 반복되면 다시 상태 진단을 요청해 주세요.
+                  최근 진단 기준으로 특이 이상은 확인되지 않았습니다. 동일한 증상이
+                  반복되면 다시 상태 진단을 요청해 주세요.
                 </p>
               </div>
               <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-5">
@@ -101,9 +99,9 @@ export const ResultGuideScreen = ({
     <div className="flex h-full min-h-0 flex-col gap-5">
       <div className="rounded-[24px] border border-amber-100/10 bg-amber-100/[0.07] px-6 py-4">
         <p className="text-sm tracking-[0.12em] text-amber-100">
-          {`${diagnosis.status} | ${diagnosis.title} | AI 예측 심각도 ${
-            primaryCause?.severityScore ?? diagnosis.anomalyProbability
-          }`}
+          {`${diagnosis.status} | ${diagnosis.title} | AI 예측 심각도 ${formatSeverityLabel(
+            primaryCause?.severityScore ?? diagnosis.anomalyProbability,
+          )}`}
         </p>
       </div>
       <div className="grid min-h-0 flex-1 gap-5 xl:grid-cols-[1.1fr_0.9fr]">
@@ -132,9 +130,7 @@ export const ResultGuideScreen = ({
                 className="flex items-center justify-between gap-4 text-sm"
               >
                 <span className="text-zinc-200">{item.label}</span>
-                <span className="text-amber-100">
-                  {toEvidenceValue(item.value)}
-                </span>
+                <span className="text-amber-100">{item.value}</span>
               </div>
             ))}
           </div>

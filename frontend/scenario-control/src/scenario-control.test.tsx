@@ -16,32 +16,42 @@ describe('buildControlPayload', () => {
   it('creates the default simulator payload', () => {
     expect(
       buildControlPayload({
+        vehicleId: 'DIESEL-001',
         gear: 'D',
         faultScenarioId: 'EXHAUST_CATALYST_OVERHEAT',
-        accelerator: 45,
+        throttle: 45,
         brake: 0,
       }),
     ).toEqual({
+      vehicleId: 'DIESEL-001',
       gear: 'D',
       faultScenarioId: 'EXHAUST_CATALYST_OVERHEAT',
-      accelerator: 45,
+      triggerMode: 'MANUAL_REQUEST',
+      autoDetectEnabled: false,
+      throttle: 45,
       brake: 0,
+      symptoms: ['BURNING_SMELL', 'EXCESS_HEAT'],
     })
   })
 
-  it('keeps NORMAL payload in the same simplified shape', () => {
+  it('keeps NORMAL payload in the simulator shape', () => {
     expect(
       buildControlPayload({
+        vehicleId: 'DIESEL-001',
         gear: 'P',
         faultScenarioId: 'NORMAL',
-        accelerator: 0,
+        throttle: 0,
         brake: 100,
       }),
     ).toEqual({
+      vehicleId: 'DIESEL-001',
       gear: 'P',
       faultScenarioId: 'NORMAL',
-      accelerator: 0,
+      triggerMode: 'MANUAL_REQUEST',
+      autoDetectEnabled: false,
+      throttle: 0,
       brake: 100,
+      symptoms: [],
     })
   })
 })
@@ -57,27 +67,27 @@ describe('driver input defaults', () => {
 
   it('returns scenario defaults for D gear', () => {
     expect(getDriverInputDefaults('COOLING_DEGRADATION', 'D')).toEqual({
-      accelerator: 35,
+      throttle: 35,
       brake: 20,
     })
   })
 
   it('overrides values for parking gear', () => {
     expect(getDriverInputDefaults('EXHAUST_CATALYST_OVERHEAT', 'P')).toEqual({
-      accelerator: 0,
+      throttle: 0,
       brake: 100,
     })
   })
 
   it('updates form state when selecting fault and gear', () => {
     const faultState = applyFaultScenarioSelection(defaultControlState, 'COOLING_DEGRADATION')
-    expect(faultState.accelerator).toBe(35)
+    expect(faultState.throttle).toBe(35)
     expect(faultState.brake).toBe(20)
 
     const gearState = applyGearSelection(faultState, 'P')
     expect(gearState).toMatchObject({
       gear: 'P',
-      accelerator: 0,
+      throttle: 0,
       brake: 100,
     })
   })
@@ -104,13 +114,10 @@ describe('scenario control page', () => {
     expect(screen.getByText('주행 조건 설정')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('시뮬레이터 연결됨')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'DPF 막힘 DPF_BLOCKAGE' })).not.toBeInTheDocument()
-    expect(screen.queryByText('운전자 체감 이상 기록')).not.toBeInTheDocument()
-    expect(screen.queryByText('진단 시작 방식')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '센서 기반 자동 감지' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '시나리오 적용' })).toBeInTheDocument()
   })
 
-  it('submits the updated payload to the simulator', async () => {
+  it('submits the simulator contract payload', async () => {
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/health')) {
@@ -132,7 +139,7 @@ describe('scenario control page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '냉각성능 저하 COOLING_DEGRADATION' }))
+    fireEvent.click(screen.getByRole('button', { name: '냉각 성능 저하 COOLING_DEGRADATION' }))
     fireEvent.click(screen.getByRole('button', { name: 'P' }))
 
     expect(screen.getByLabelText('Throttle')).toHaveValue('0')
@@ -145,17 +152,21 @@ describe('scenario control page', () => {
     })
 
     const [, controlRequest] = fetchMock.mock.calls[1] as [string, RequestInit]
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://127.0.0.1:8000/control')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://localhost:8000/control')
     expect(controlRequest.method).toBe('POST')
     expect(controlRequest.headers).toEqual({
       'Content-Type': 'application/json',
     })
     expect(controlRequest.signal).toBeInstanceOf(AbortSignal)
     expect(JSON.parse(String(controlRequest.body))).toEqual({
+      vehicleId: 'DIESEL-001',
       gear: 'P',
       faultScenarioId: 'COOLING_DEGRADATION',
-      accelerator: 0,
+      triggerMode: 'MANUAL_REQUEST',
+      autoDetectEnabled: false,
+      throttle: 0,
       brake: 100,
+      symptoms: ['COOLANT_WARNING', 'HEAT_BUILDUP'],
     })
 
     expect(screen.getByText('시나리오 적용 완료')).toBeInTheDocument()
@@ -171,7 +182,39 @@ describe('scenario control page', () => {
       </MemoryRouter>,
     )
 
-    await waitFor(() => expect(screen.getByText('시뮬레이터 연결 안 됨')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('시뮬레이터 연결 끊김')).toBeInTheDocument())
+  })
+
+  it('shows validation detail when control request is rejected', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/health')) {
+        return Promise.resolve({ ok: true })
+      }
+      if (url.endsWith('/control')) {
+        return Promise.resolve({
+          ok: false,
+          status: 422,
+          json: async () => ({
+            detail: [{ loc: ['body', 'throttle'], msg: 'Field required' }],
+          }),
+        })
+      }
+      return Promise.reject(new Error('unexpected request'))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/scenario-control']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '시나리오 적용' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('throttle 검증 실패: Field required')).toBeInTheDocument()
+    })
   })
 
   it('updates slider defaults when fault scenario and gear change', () => {
@@ -184,7 +227,7 @@ describe('scenario control page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '냉각성능 저하 COOLING_DEGRADATION' }))
+    fireEvent.click(screen.getByRole('button', { name: '냉각 성능 저하 COOLING_DEGRADATION' }))
     expect(screen.getByLabelText('Throttle')).toHaveValue('35')
     expect(screen.getByLabelText('Brake')).toHaveValue('20')
 

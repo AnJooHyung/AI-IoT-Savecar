@@ -68,6 +68,11 @@ type SpeechRecognitionLike = {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+type LocalManualHistoryEntry = {
+  summary: DiagnosisRecordSummary;
+  detail: ManualDiagnosisViewModel;
+};
+
 declare global {
   interface Window {
     SpeechRecognition?: SpeechRecognitionCtor;
@@ -267,7 +272,7 @@ const toManualDiagnosisViewModel = (
       cause.name ||
         (cause as CauseCandidate & { label?: string; code?: string }).label ||
         (cause as CauseCandidate & { code?: string }).code ||
-        "원인 미상",
+        '원인 미상',
     );
 
     return {
@@ -297,12 +302,54 @@ const toManualDiagnosisViewModel = (
   };
 };
 
+const toManualDiagnosisHistoryEntry = (
+  result: ManualDiagnosisViewModel,
+): LocalManualHistoryEntry => {
+  const detectedAt = new Date().toISOString();
+  const diagnosisId = `manual-${Date.now()}`;
+
+  return {
+    detail: result,
+    summary: {
+      diagnosisId,
+      detectedAt,
+      reviewed: true,
+      status: 'NORMAL',
+      triggerType: 'MANUAL',
+      title: result.title,
+      anomalyProbability: 0,
+      message: result.summary,
+      evidence: [],
+      causes: result.rankedCauses,
+      checklist: [],
+      solution: {
+        primaryCause: result.rankedCauses[0]?.name ?? '원인 미상',
+        headlineScore: result.rankedCauses[0]?.score ?? 0,
+        drivingAdvice: result.summary,
+        maintenanceAdvice: result.actionGuide.join(' / '),
+        recommendedInspection: result.rankedCauses
+          .flatMap((cause) => cause.checkItems ?? [])
+          .join(' / '),
+        estimatedCost: '정비소 상담이 필요할 수 있습니다.',
+        evidenceTags: [],
+        actionItems: result.actionGuide,
+        inspectionItems: result.rankedCauses.flatMap(
+          (cause) => cause.checkItems ?? [],
+        ),
+      },
+    },
+  };
+};
+
 function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('connecting');
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+  const [localManualHistory, setLocalManualHistory] = useState<
+    LocalManualHistoryEntry[]
+  >([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
 
@@ -523,7 +570,7 @@ function App() {
     }
 
     startManualDiagnosisSubmit();
-    setLoadingMessage('수동진단 결과를 생성하는 중입니다.');
+    setLoadingMessage('진단 결과를 생성하는 중입니다.');
 
     try {
       const response = await startManualDiagnosis({
@@ -531,16 +578,24 @@ function App() {
         userSymptom,
       });
       const manualResult = toManualDiagnosisViewModel(response);
+      const manualHistoryEntry = toManualDiagnosisHistoryEntry(manualResult);
       setActiveDiagnosis(null);
       setSelectedHistoryDiagnosis(null);
       setSelectedHistoryDiagnosisId(null);
+      setLocalManualHistory((current) => [
+        manualHistoryEntry,
+        ...current.filter(
+          (entry) =>
+            entry.summary.diagnosisId !== manualHistoryEntry.summary.diagnosisId,
+        ),
+      ]);
       completeManualDiagnosis(manualResult);
       showResult();
     } catch (error) {
       setNotice(
         error instanceof Error
           ? error.message
-          : '수동진단 결과를 생성하지 못했습니다.',
+          : '진단 결과를 생성하지 못했습니다.',
       );
     } finally {
       setLoadingMessage(null);
@@ -554,27 +609,58 @@ function App() {
 
     try {
       const history = await fetchDiagnosisHistory();
-      setDiagnosisHistory(history);
+      const filteredHistory = history.filter(
+        (item) => item.triggerType !== 'AUTO' || item.status !== 'NORMAL',
+      );
+      const mergedHistory = [
+        ...localManualHistory.map((entry) => entry.summary),
+        ...filteredHistory.filter(
+          (item) =>
+            !localManualHistory.some(
+              (entry) => entry.summary.diagnosisId === item.diagnosisId,
+            ),
+        ),
+      ].sort(
+        (left, right) =>
+          new Date(right.detectedAt).getTime() -
+          new Date(left.detectedAt).getTime(),
+      );
+      setDiagnosisHistory(mergedHistory);
 
-      if (history.length === 0) {
+      if (mergedHistory.length === 0) {
         setSelectedHistoryDiagnosisId(null);
         setSelectedHistoryDiagnosis(null);
         return;
       }
 
       const nextSelectedSummary =
-        history.find(
+        mergedHistory.find(
           (item) =>
             item.diagnosisId === selectedHistoryDiagnosisId &&
             (item.reviewed || item.status !== 'WATCH'),
         ) ??
-        history.find((item) => item.reviewed || item.status !== 'WATCH') ??
+        mergedHistory.find(
+          (item) => item.reviewed || item.status !== 'WATCH',
+        ) ??
         null;
 
       if (!nextSelectedSummary) {
         setSelectedHistoryDiagnosisId(null);
         setSelectedHistoryDiagnosis(null);
         return;
+      }
+
+      if (nextSelectedSummary.triggerType === 'MANUAL') {
+        const localEntry = localManualHistory.find(
+          (entry) =>
+            entry.summary.diagnosisId === nextSelectedSummary.diagnosisId,
+        );
+        if (localEntry) {
+          setSelectedHistoryDiagnosisId(nextSelectedSummary.diagnosisId);
+          setSelectedHistoryDiagnosis(null);
+          completeManualDiagnosis(localEntry.detail);
+          return;
+        }
       }
 
       const detail = await fetchDiagnosisDetail(
@@ -593,6 +679,18 @@ function App() {
   };
 
   const openHistoryDiagnosisDetail = async (item: DiagnosisRecordSummary) => {
+    if (item.triggerType === 'MANUAL') {
+      const localEntry = localManualHistory.find(
+        (entry) => entry.summary.diagnosisId === item.diagnosisId,
+      );
+      if (localEntry) {
+        setSelectedHistoryDiagnosisId(item.diagnosisId);
+        setSelectedHistoryDiagnosis(null);
+        completeManualDiagnosis(localEntry.detail);
+        return;
+      }
+    }
+
     if (item.status === 'WATCH' && !item.reviewed && telemetry.gear !== 'P') {
       setNotice('주행을 멈추고 P 상태에서 다시 확인해 주세요.');
       return;
@@ -741,6 +839,14 @@ function App() {
             history={diagnosisHistory}
             selectedDiagnosisId={selectedHistoryDiagnosisId}
             selectedDiagnosis={selectedHistoryDiagnosis}
+            selectedManualDiagnosis={
+              selectedHistoryDiagnosisId
+                ? localManualHistory.find(
+                    (entry) =>
+                      entry.summary.diagnosisId === selectedHistoryDiagnosisId,
+                  )?.detail ?? null
+                : null
+            }
             loading={historyLoading}
             onBack={closeHistory}
             onSelectDiagnosis={(item) => {
@@ -856,6 +962,7 @@ function App() {
     diagnosisHistory,
     dismissWatch,
     historyLoading,
+    localManualHistory,
     manualDiagnosis,
     manualDiagnosisResult,
     openManualDiagnosisInput,
@@ -918,7 +1025,9 @@ function App() {
             onToggleListening={() => {
               void (async () => {
                 if (!speechSupported || !recognitionRef.current) {
-                  setNotice('현재 브라우저에서는 음성 인식을 지원하지 않습니다.');
+                  setNotice(
+                    '현재 브라우저에서는 음성 인식을 지원하지 않습니다.',
+                  );
                   return;
                 }
 
@@ -955,5 +1064,3 @@ function App() {
 }
 
 export default App;
-
-

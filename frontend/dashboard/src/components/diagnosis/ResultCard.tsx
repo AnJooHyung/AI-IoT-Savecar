@@ -1,5 +1,6 @@
 import { ArrowRight, BadgeAlert, Wrench } from "lucide-react";
 import type { CauseCandidate, SolutionGuide } from "../../types/diagnosis";
+import { formatSeverityLabel } from "../../utils/diagnosisDisplay";
 import { ActionButton } from "../common/ActionButton";
 import { GlassPanel } from "../layout/GlassPanel";
 
@@ -67,7 +68,7 @@ export const ResultCard = ({
           <div className="rounded-[20px] border border-white/8 bg-white/[0.03] p-3">
             <p className="text-xs text-zinc-500">AI 예측 심각도</p>
             <p className="mt-2 text-base text-zinc-100">
-              {Math.round(
+              {formatSeverityLabel(
                 primaryCause?.severityScore ?? solution.headlineScore,
               )}
             </p>

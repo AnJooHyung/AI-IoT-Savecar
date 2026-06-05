@@ -43,7 +43,7 @@ savecar:
     manual-pinned-window-max-age-seconds: ${SAVECAR_MANUAL_PINNED_WINDOW_MAX_AGE_SECONDS:30}
     auto-watch-cooldown-seconds: ${SAVECAR_AUTO_WATCH_COOLDOWN_SECONDS:300}
   gpt:
-    mode: ${SAVECAR_GPT_MODE:stub}
+    mode: ${SAVECAR_GPT_MODE:remote}
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
     api-key: ${GPT_API_KEY:${OPENAI_API_KEY:}}
     model: ${GPT_API_MODEL:gpt-5-mini}
