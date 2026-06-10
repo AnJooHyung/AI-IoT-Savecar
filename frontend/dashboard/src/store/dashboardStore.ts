@@ -221,12 +221,14 @@ const shouldOpenWatchAlert = (
 };
 
 const shouldLockActiveDiagnosis = (screen: DashboardScreen) =>
+  screen === 'WATCH_ALERT' ||
   screen === 'AI_SELF_CHECK' ||
   screen === 'CHECK_COMPLETE' ||
   screen === 'RESULT_GUIDE' ||
   screen === 'DIAGNOSIS_HISTORY';
 
 const isSelfCheckProtectedScreen = (screen: DashboardScreen) =>
+  screen === 'WATCH_ALERT' ||
   screen === 'AI_SELF_CHECK' ||
   screen === 'CHECK_COMPLETE' ||
   screen === 'RESULT_GUIDE';

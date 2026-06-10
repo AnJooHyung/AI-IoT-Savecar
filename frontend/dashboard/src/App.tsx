@@ -744,14 +744,7 @@ function App() {
     }
   };
 
-  const handleProceedToSelfCheck = async () => {
-    const watchDiagnosis =
-      pendingWatchDiagnosis ??
-      (activeDiagnosis?.status === 'WATCH' ? activeDiagnosis : null);
-
-    if (!watchDiagnosis) {
-      return;
-    }
+  const handleProceedToSelfCheck = async (diagnosisId: string) => {
     if (telemetry.gear !== 'P') {
       setNotice('상세 진단은 P 상태에서만 시작할 수 있습니다.');
       return;
@@ -761,7 +754,7 @@ function App() {
     try {
       clearManualDiagnosis();
       await retryAsync(
-        () => prepareDetailedDiagnosisSession(watchDiagnosis.diagnosisId),
+        () => prepareDetailedDiagnosisSession(diagnosisId),
         3,
         500,
       );
@@ -892,8 +885,8 @@ function App() {
             status={vehicleStatus}
             diagnosis={watchAlertDiagnosis}
             onDismiss={dismissWatch}
-            onProceed={() => {
-              void handleProceedToSelfCheck();
+            onProceed={(diagnosisId) => {
+              void handleProceedToSelfCheck(diagnosisId);
             }}
           />
         ) : null;
