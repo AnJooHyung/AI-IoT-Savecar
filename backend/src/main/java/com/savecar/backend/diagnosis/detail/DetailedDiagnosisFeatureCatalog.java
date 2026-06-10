@@ -76,7 +76,7 @@ public final class DetailedDiagnosisFeatureCatalog {
     }
 
     public static String scenarioLabel(String code) {
-        return switch (code) {
+        return switch (normalizeScenarioCode(code)) {
             case EXHAUST -> "배기/촉매 과열";
             case COOLING -> "냉각 성능 저하";
             default -> code;
@@ -130,7 +130,7 @@ public final class DetailedDiagnosisFeatureCatalog {
         }
 
         String upper = raw.trim().toUpperCase(Locale.ROOT);
-        if (upper.contains("EXHAUST") || raw.contains("과열")) {
+        if (upper.contains("EXHAUST") || raw.contains("배기") || raw.contains("촉매")) {
             return EXHAUST;
         }
         if (upper.contains("COOLING") || raw.contains("냉각")) {

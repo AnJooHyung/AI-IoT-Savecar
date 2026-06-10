@@ -17,7 +17,6 @@ type DiagnosisHistoryScreenProps = {
   loading: boolean;
   onBack: () => void;
   onSelectDiagnosis: (item: DiagnosisRecordSummary) => void;
-  onReserve: () => void;
 };
 
 const formatDetectedAt = (value: string) =>
@@ -36,7 +35,6 @@ export const DiagnosisHistoryScreen = ({
   loading,
   onBack,
   onSelectDiagnosis,
-  onReserve,
 }: DiagnosisHistoryScreenProps) => (
   <div className="grid h-full min-h-0 gap-5 xl:grid-cols-[0.82fr_1.18fr]">
     <section className="flex h-full min-h-0 flex-col rounded-[28px] border border-white/10 bg-white/[0.045] p-6 shadow-glass backdrop-blur-2xl">
@@ -129,16 +127,12 @@ export const DiagnosisHistoryScreen = ({
           result={selectedManualDiagnosis}
           primaryActionLabel="대시보드로"
           onPrimaryAction={onBack}
-          secondaryActionLabel="정비 예약"
-          onSecondaryAction={onReserve}
         />
       ) : selectedDiagnosis ? (
         <ResultGuideScreen
           diagnosis={selectedDiagnosis}
           primaryActionLabel="대시보드로"
           onPrimaryAction={onBack}
-          secondaryActionLabel="정비 예약"
-          onSecondaryAction={onReserve}
         />
       ) : (
         <div className="flex h-full items-center justify-center rounded-[28px] border border-dashed border-white/10 bg-white/[0.03] px-8 text-center text-sm leading-7 text-zinc-400">

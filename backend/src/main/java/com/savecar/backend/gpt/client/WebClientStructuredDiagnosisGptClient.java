@@ -28,6 +28,7 @@ public class WebClientStructuredDiagnosisGptClient implements StructuredDiagnosi
             Return JSON only.
             Do not use probability wording.
             Return at most 2 ranked causes.
+            Write practical Korean guidance for a driver, not vague summaries.
             Use priorityScore and severityScore as integers from 0 to 100.
             Each ranked cause must contain:
             - rank
@@ -57,12 +58,15 @@ public class WebClientStructuredDiagnosisGptClient implements StructuredDiagnosi
               "needRepairShop": true,
               "disclaimer": "string"
             }
+            actionGuide should tell the driver what to check first, when to stop driving,
+            what to inspect next, and what to tell the repair shop.
             """;
 
     private static final String MANUAL_SYSTEM_PROMPT = """
             You are an automotive diagnosis assistant.
             Read the user's perceived symptom and return JSON only.
             Do not use probability wording.
+            Do not force ECU, cooling, or exhaust scenario wording unless the symptom strongly supports it.
             Return at most 2 ranked causes.
             Each ranked cause must contain:
             - rank
@@ -71,10 +75,13 @@ public class WebClientStructuredDiagnosisGptClient implements StructuredDiagnosi
             - reason
             - evidence
             - checkItems
-            Keep every text field concise.
+            Write practical Korean guidance for a driver.
+            Keep every text field concise but actionable.
             Limit evidence to 1 or 2 short items per cause.
             Limit checkItems to 2 short items per cause.
-            Limit actionGuide to 3 short items total.
+            Limit actionGuide to 4 short items total.
+            actionGuide should include what to check now, when to stop driving,
+            what symptom details to record, and what to tell a repair shop.
             Make disclaimer one short sentence.
             The response must match this JSON object:
             {

@@ -132,6 +132,8 @@ export type DetailedDiagnosisStartPayload = {
   sessionId: string;
   diagnosisId: string;
   reviewed: boolean;
+  primaryScenarioCode: string;
+  primaryScenarioLabel: string;
   ecuCandidates: DetailedDiagnosisCandidate[];
   scenarioCandidates: DetailedDiagnosisCandidate[];
   questions: DetailedDiagnosisQuestion[];
@@ -145,6 +147,8 @@ export type DetailedDiagnosisSessionPayload = {
   diagnosisId: string;
   completed: boolean;
   reviewed: boolean;
+  primaryScenarioCode: string;
+  primaryScenarioLabel: string;
   ecuCandidates: DetailedDiagnosisCandidate[];
   scenarioCandidates: DetailedDiagnosisCandidate[];
   questions: DetailedDiagnosisQuestion[];
@@ -159,6 +163,8 @@ export type DetailedDiagnosisAnswerPayload = {
   sessionId: string;
   diagnosisId: string;
   reviewed: boolean;
+  primaryScenarioCode: string;
+  primaryScenarioLabel: string;
   ecuCandidates: DetailedDiagnosisCandidate[];
   scenarioCandidates: DetailedDiagnosisCandidate[];
   questions: DetailedDiagnosisQuestion[];

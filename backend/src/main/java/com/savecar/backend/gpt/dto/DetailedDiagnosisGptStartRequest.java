@@ -8,7 +8,13 @@ public record DetailedDiagnosisGptStartRequest(
         String diagnosisId,
         String vehicleId,
         String summary,
+        String primaryScenarioCode,
+        String primaryScenarioLabel,
+        String secondaryScenarioCode,
+        String secondaryScenarioLabel,
         List<CauseCandidate> rankedCauses,
-        List<DetailedDiagnosisCandidateView> sensorCandidates
+        List<DetailedDiagnosisCandidateView> sensorCandidates,
+        List<String> scenarioSpecificSignals,
+        boolean doNotMixScenarioGuidance
 ) {
 }
