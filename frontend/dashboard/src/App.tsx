@@ -1,6 +1,7 @@
 ﻿import { AnimatePresence, motion, type Transition } from 'framer-motion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ManualDiagnosisApiError,
   answerDetailedDiagnosisQuestion,
   ensureDetailedDiagnosisSession,
   fetchDiagnosisDetail,
@@ -383,6 +384,7 @@ function App() {
     setManualDiagnosisTranscript,
     setManualDiagnosisListening,
     startManualDiagnosisSubmit,
+    failManualDiagnosis,
     completeManualDiagnosis,
     openHistory,
     closeHistory,
@@ -592,11 +594,12 @@ function App() {
       completeManualDiagnosis(manualResult);
       showResult();
     } catch (error) {
-      setNotice(
-        error instanceof Error
+      const message =
+        error instanceof ManualDiagnosisApiError || error instanceof Error
           ? error.message
-          : '진단 결과를 생성하지 못했습니다.',
-      );
+          : '진단 결과를 생성하지 못했습니다.';
+      failManualDiagnosis(message);
+      setNotice(message);
     } finally {
       setLoadingMessage(null);
     }
@@ -1009,17 +1012,19 @@ function App() {
           ) : null}
           {loadingMessage ? <LoadingOverlay message={loadingMessage} /> : null}
           <ManualDiagnosisModal
-            open={
-              manualDiagnosis.status === 'input_open' ||
-              manualDiagnosis.status === 'submitting'
-            }
-            draftText={manualDiagnosis.draftText}
-            isListening={manualDiagnosis.isListening}
-            speechSupported={speechSupported}
-            submitting={manualDiagnosis.status === 'submitting'}
-            onClose={() => {
-              recognitionRef.current?.stop();
-              closeManualDiagnosisInput();
+              open={
+                manualDiagnosis.status === 'input_open' ||
+                manualDiagnosis.status === 'submitting' ||
+                manualDiagnosis.status === 'failed'
+              }
+              draftText={manualDiagnosis.draftText}
+              isListening={manualDiagnosis.isListening}
+              speechSupported={speechSupported}
+              submitting={manualDiagnosis.status === 'submitting'}
+              errorMessage={manualDiagnosis.errorMessage}
+              onClose={() => {
+                recognitionRef.current?.stop();
+                closeManualDiagnosisInput();
             }}
             onTextChange={setManualDiagnosisDraftText}
             onToggleListening={() => {

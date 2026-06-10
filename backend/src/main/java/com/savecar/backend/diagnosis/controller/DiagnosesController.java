@@ -9,9 +9,11 @@ import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisAnswerRequest;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisAnswerResponse;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisSessionResponse;
 import com.savecar.backend.diagnosis.detail.dto.DetailedDiagnosisStartResponse;
+import com.savecar.backend.diagnosis.dto.ManualDiagnosisErrorResponse;
 import com.savecar.backend.diagnosis.dto.ManualSymptomDiagnosisRequest;
 import com.savecar.backend.diagnosis.dto.ManualSymptomDiagnosisResponse;
 import com.savecar.backend.diagnosis.dto.PendingDiagnosisCountResponse;
+import com.savecar.backend.gpt.ManualDiagnosisGptException;
 import com.savecar.backend.history.DiagnosisHistoryService;
 import com.savecar.backend.websocket.DashboardDiagnosisMessage;
 import jakarta.validation.Valid;
@@ -70,10 +72,18 @@ public class DiagnosesController {
     }
 
     @PostMapping(ApiPaths.DIAGNOSES_MANUAL)
-    public ResponseEntity<ManualSymptomDiagnosisResponse> startManualDiagnosis(
+    public ResponseEntity<?> startManualDiagnosis(
             @Valid @RequestBody ManualSymptomDiagnosisRequest request
     ) {
-        return ResponseEntity.ok(manualSymptomDiagnosisService.diagnose(request));
+        try {
+            return ResponseEntity.ok(manualSymptomDiagnosisService.diagnose(request));
+        } catch (ManualDiagnosisGptException ex) {
+            return ResponseEntity.status(ex.httpStatus()).body(new ManualDiagnosisErrorResponse(
+                    ex.code(),
+                    ex.getMessage(),
+                    ex.retryable()
+            ));
+        }
     }
 
     @PostMapping("/{diagnosisId}" + ApiPaths.DIAGNOSES_DETAIL + ApiPaths.DIAGNOSES_DETAIL_START)

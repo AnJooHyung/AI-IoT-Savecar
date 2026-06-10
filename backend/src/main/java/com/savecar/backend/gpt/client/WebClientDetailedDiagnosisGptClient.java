@@ -20,21 +20,22 @@ import org.springframework.web.reactive.function.client.WebClient;
 @ConditionalOnProperty(name = "savecar.gpt.mode", havingValue = "remote")
 public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGptClient {
 
-    private static final String START_SYSTEM_PROMPT = """
-            너는 차량 상세진단 질문을 설계하는 전문가다.
-            입력으로 들어온 현재 원인 순위와 센서 이상 징후를 참고해 JSON만 반환하라.
-            반드시 3개의 질문만 생성하라.
-            모든 문구는 자연스러운 한국어로 작성하라.
-            각 질문에는 YES, NO, UNKNOWN만 허용한다.
-            각 답변에는 causeScoreDelta와 sensorScoreDelta를 함께 줄 수 있다.
-            점수 변화량은 원인 점수는 -20..20, 센서 점수는 -20.0..20.0 범위로 제한하라.
+    private static final int MAX_COMPLETION_TOKENS = 700;
 
-            응답 형식:
+    private static final String START_SYSTEM_PROMPT = """
+            You are an automotive detailed diagnosis assistant.
+            Return JSON only.
+            Generate exactly 3 questions.
+            Each question must use only YES, NO, UNKNOWN.
+            Each answer effect must contain causeScoreDelta and sensorScoreDelta.
+            causeScoreDelta values must stay within -20..20.
+            sensorScoreDelta values must stay within -20.0..20.0.
+            The response must match this JSON object:
             {
               "questions": [
                 {
                   "id": "q1",
-                  "text": "질문",
+                  "text": "string",
                   "choices": ["YES", "NO", "UNKNOWN"],
                   "answerEffects": {
                     "YES": {
@@ -56,16 +57,16 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
             """;
 
     private static final String FINALIZE_SYSTEM_PROMPT = """
-            너는 차량 상세진단 최종 안내를 작성하는 전문가다.
-            입력으로 들어온 최종 원인 순위와 질문 응답을 바탕으로 JSON만 반환하라.
-            확률 표현은 사용하지 말고 점검 안내 중심의 한국어로 작성하라.
-
-            응답 형식:
+            You are an automotive detailed diagnosis assistant.
+            Return JSON only.
+            Write concise Korean user guidance based on the final ranked causes and answer history.
+            Keep every list short and readable.
+            The response must match this JSON object:
             {
-              "finalSummary": "요약",
-              "driverExplanation": "운전자 안내",
-              "recommendedActions": ["조치1", "조치2"],
-              "estimatedCost": "비용 안내"
+              "finalSummary": "string",
+              "driverExplanation": "string",
+              "recommendedActions": ["string"],
+              "estimatedCost": "string"
             }
             """;
 
@@ -93,7 +94,7 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
     public DetailedDiagnosisGptStartResponse startSession(DetailedDiagnosisGptStartRequest request) {
         return invokeChatCompletion(
                 START_SYSTEM_PROMPT,
-                "현재 자동진단 결과를 바탕으로 상세진단 질문 3개를 생성하라.\n" + toJson(request),
+                "Generate exactly 3 detailed diagnosis questions from this payload.\n" + toJson(request),
                 DetailedDiagnosisGptStartResponse.class
         );
     }
@@ -102,7 +103,7 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
     public DetailedDiagnosisGptFinalizeResponse finalizeSession(DetailedDiagnosisGptFinalizeRequest request) {
         return invokeChatCompletion(
                 FINALIZE_SYSTEM_PROMPT,
-                "최종 점수와 답변 이력을 바탕으로 상세진단 결과를 작성하라.\n" + toJson(request),
+                "Generate the final detailed diagnosis result from this payload.\n" + toJson(request),
                 DetailedDiagnosisGptFinalizeResponse.class
         );
     }
@@ -119,7 +120,8 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
                 .bodyValue(new OpenAiChatCompletionRequest(
                         model,
                         List.of(new OpenAiMessage("system", systemPrompt), new OpenAiMessage("user", userPrompt)),
-                        Map.of("type", "json_object")
+                        Map.of("type", "json_object"),
+                        MAX_COMPLETION_TOKENS
                 ))
                 .retrieve()
                 .bodyToMono(OpenAiChatCompletionResponse.class)
@@ -165,7 +167,8 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
     private record OpenAiChatCompletionRequest(
             String model,
             List<OpenAiMessage> messages,
-            Map<String, String> response_format
+            Map<String, String> response_format,
+            @com.fasterxml.jackson.annotation.JsonProperty("max_completion_tokens") Integer maxCompletionTokens
     ) {
     }
 

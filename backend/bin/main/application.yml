@@ -47,5 +47,7 @@ savecar:
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
     api-key: ${GPT_API_KEY:${OPENAI_API_KEY:}}
     model: ${GPT_API_MODEL:gpt-5-mini}
-    timeout-seconds: ${SAVECAR_GPT_TIMEOUT_SECONDS:20}
+    timeout-seconds: ${SAVECAR_GPT_TIMEOUT_SECONDS:60}
+    manual-model: ${GPT_MANUAL_API_MODEL:gpt-4.1-mini}
+    manual-timeout-seconds: ${SAVECAR_MANUAL_GPT_TIMEOUT_SECONDS:120}
     schema-version: ${GPT_RESPONSE_SCHEMA_VERSION:v1}

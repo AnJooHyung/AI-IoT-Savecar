@@ -6,7 +6,7 @@ import { DrivingCluster } from '../cluster/DrivingCluster';
 import { GlassPanel } from '../layout/GlassPanel';
 
 type ManualDiagnosisViewState = {
-  status: 'idle' | 'input_open' | 'submitting' | 'completed';
+  status: 'idle' | 'input_open' | 'submitting' | 'failed' | 'completed';
 };
 
 type MainDashboardScreenProps = {
@@ -31,7 +31,8 @@ export const MainDashboardScreen = ({
   const hasPending = pendingCount > 0;
   const manualDiagnosisActive =
     manualDiagnosis.status === 'input_open' ||
-    manualDiagnosis.status === 'submitting';
+    manualDiagnosis.status === 'submitting' ||
+    manualDiagnosis.status === 'failed';
 
   return (
     <div className="grid h-full gap-5 xl:grid-cols-[1.2fr_0.8fr]">
