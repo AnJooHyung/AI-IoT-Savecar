@@ -1,0 +1,27 @@
+{
+  "output": "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\output\\llm-api-role.pptx",
+  "outputBytes": 15530,
+  "slideCount": 1,
+  "slideSize": {
+    "width": 1280,
+    "height": 720
+  },
+  "previewDir": "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\preview",
+  "previewPaths": [
+    "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\preview\\slide-01.png"
+  ],
+  "layoutDir": "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\layout",
+  "layoutResults": [
+    {
+      "layoutPath": "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\layout\\slide-01.layout.json"
+    }
+  ],
+  "slides": [
+    {
+      "index": 1,
+      "requestedSlideNumber": 1,
+      "modulePath": "C:\\Capstone\\savecar\\outputs\\llm-api-role-slide\\slides\\slide-01.mjs",
+      "exportName": "slide01"
+    }
+  ]
+}

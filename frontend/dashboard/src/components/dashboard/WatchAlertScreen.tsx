@@ -14,7 +14,7 @@ type WatchAlertScreenProps = {
   status: VehicleStatus;
   diagnosis: DiagnosisRecordDetail;
   onDismiss: () => void;
-  onProceed: () => void;
+  onProceed: (diagnosisId: string) => void;
 };
 
 export const WatchAlertScreen = ({
@@ -84,7 +84,7 @@ export const WatchAlertScreen = ({
               disabled={!canStartSelfCheck}
               onClick={() => {
                 if (canStartSelfCheck) {
-                  onProceed();
+                  onProceed(diagnosis.diagnosisId);
                 }
               }}
             >

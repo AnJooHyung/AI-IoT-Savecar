@@ -176,6 +176,14 @@ export const ensureDetailedDiagnosisSession = async (
       return (await response.json()) as DetailedDiagnosisStartPayload;
     }
 
+    if (response.status === 404) {
+      lastError = new Error("Detailed diagnosis is not ready yet.");
+      if (attempt < 4) {
+        await wait(400 + attempt * 200);
+        continue;
+      }
+    }
+
     if (response.status === 409 || response.status >= 500) {
       try {
         return await fetchDetailedDiagnosisSession(diagnosisId);
