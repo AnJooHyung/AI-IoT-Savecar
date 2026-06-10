@@ -12,11 +12,12 @@ import type {
 } from '../types/telemetry';
 
 type ManualDiagnosisState = {
-  status: 'idle' | 'input_open' | 'submitting' | 'completed';
+  status: 'idle' | 'input_open' | 'submitting' | 'failed' | 'completed';
   mode: 'text' | 'voice';
   draftText: string;
   isListening: boolean;
   transcript: string;
+  errorMessage: string | null;
 };
 
 type IssueSuppressionSource = 'dismissed' | 'self_check_same_issue';
@@ -63,6 +64,7 @@ type DashboardStore = {
   setManualDiagnosisTranscript: (text: string) => void;
   setManualDiagnosisListening: (listening: boolean) => void;
   startManualDiagnosisSubmit: () => void;
+  failManualDiagnosis: (message: string) => void;
   completeManualDiagnosis: (result: ManualDiagnosisViewModel) => void;
   clearManualDiagnosis: () => void;
   openHistory: () => void;
@@ -87,6 +89,7 @@ const initialManualDiagnosis: ManualDiagnosisState = {
   draftText: '',
   isListening: false,
   transcript: '',
+  errorMessage: null,
 };
 
 const AUTO_WATCH_HISTORY_COOLDOWN_MS = 5 * 60 * 1000;
@@ -432,7 +435,12 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
     set((state) => ({
       manualDiagnosis: {
         ...state.manualDiagnosis,
+        status:
+          state.manualDiagnosis.status === 'failed'
+            ? 'input_open'
+            : state.manualDiagnosis.status,
         draftText: text,
+        errorMessage: null,
       },
     })),
   setManualDiagnosisTranscript: (text) =>
@@ -444,6 +452,11 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
           state.manualDiagnosis.mode === 'voice'
             ? text
             : state.manualDiagnosis.draftText,
+        status:
+          state.manualDiagnosis.status === 'failed'
+            ? 'input_open'
+            : state.manualDiagnosis.status,
+        errorMessage: null,
       },
     })),
   setManualDiagnosisListening: (listening) =>
@@ -451,6 +464,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
       manualDiagnosis: {
         ...state.manualDiagnosis,
         isListening: listening,
+        errorMessage: listening ? null : state.manualDiagnosis.errorMessage,
       },
     })),
   startManualDiagnosisSubmit: () =>
@@ -459,6 +473,16 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         ...state.manualDiagnosis,
         status: 'submitting',
         isListening: false,
+        errorMessage: null,
+      },
+    })),
+  failManualDiagnosis: (message) =>
+    set((state) => ({
+      manualDiagnosis: {
+        ...state.manualDiagnosis,
+        status: 'failed',
+        isListening: false,
+        errorMessage: message,
       },
     })),
   completeManualDiagnosis: (result) =>
@@ -467,6 +491,7 @@ export const useDashboardStore = create<DashboardStore>((set) => ({
         ...state.manualDiagnosis,
         status: 'completed',
         isListening: false,
+        errorMessage: null,
       },
       manualDiagnosisResult: result,
     })),

@@ -84,6 +84,12 @@ export type ManualDiagnosisResponse = {
   disclaimer: string;
 };
 
+export type ManualDiagnosisErrorResponse = {
+  code: string;
+  message: string;
+  retryable: boolean;
+};
+
 export type ManualDiagnosisViewModel = {
   title: "수동진단 결과";
   summary: string;

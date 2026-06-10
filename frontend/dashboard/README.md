@@ -1,73 +1,65 @@
-# Save Car Front
+# Save Car Dashboard
 
-차량 예지보전(Preventive Maintenance) 시나리오를 위한 IVI 대시보드 프론트엔드입니다.  
-실시간 텔레메트리와 AI 진단 결과를 받아 차량 상태, 이상 경고, 자가점검, 후속 가이드를 하나의 흐름으로 보여줍니다.
+Save Car IVI 대시보드 프론트엔드입니다.  
+실시간 telemetry, 자동진단, 상세진단, 수동진단 결과를 backend REST/WebSocket과 연동해 표시합니다.
 
-## 현재 동작 방식
+## 로컬 프론트 + ngrok 백엔드 운영
 
-- 프론트는 mock fallback 없이 항상 실제 백엔드와 연결됩니다.
-- REST API와 WebSocket 주소는 환경 변수로만 주입합니다.
-- 초기 연결 준비, 수동 진단 요청/대기, 내역 조회, 상세 조회 시 전역 로딩 오버레이를 표시합니다.
-- 백엔드 주소 누락, WebSocket 연결 실패, 초기 REST 조회 실패 시 사용자에게 재시도 가능한 연결 오류 UI를 표시합니다.
+마이크 기능을 유지하려면 프론트를 반드시 `http://localhost:5173`에서 열어야 합니다.
 
-## 주요 기능
+- 프론트: 각 사용자 PC에서 로컬 실행
+- 백엔드: ngrok HTTPS 주소로 연결
+- 권장 backend 주소:
+  - `https://geitonogamous-aprioristically-king.ngrok-free.dev`
+  - `wss://geitonogamous-aprioristically-king.ngrok-free.dev/ws`
 
-- 실시간 주행 상태 표시
-  - 속도, RPM, 기어, 차량 상태를 대시보드로 표시합니다.
-- WATCH 이상 감지 알림
-  - 진단 결과 수신 시 경고 화면으로 전환합니다.
-- 수동 진단 요청 플로우
-  - `진단 요청` 버튼으로 수동 진단 job을 시작합니다.
-  - 요청 전송 중과 결과 대기 중에 전역 로딩 피드백을 제공합니다.
-  - 수동 진단 진행 중에는 자동 진단 결과 화면 전환을 일시 보류합니다.
-- 자가점검 플로우
-  - P 기어 상태에서만 상세 점검을 진행할 수 있습니다.
-- 진단 내역/상세 조회
-  - 전체 진단 내역과 개별 결과 상세를 조회할 수 있습니다.
-- 연결 실패 UX
-  - 초기 연결 실패 시 재시도 버튼이 있는 오류 패널을 표시합니다.
+이 방식은 다른 사람이 바로 외부 URL만 눌러 쓰는 배포가 아닙니다.  
+각 사용자가 자신의 PC에서 프론트를 실행해야 마이크가 안정적으로 동작합니다.
 
-## 기술 스택
+## 환경 변수
 
-- React 18
-- TypeScript
-- Vite
-- Zustand
-- Tailwind CSS
-- Framer Motion
-- Lucide React
-- STOMP over WebSocket (`@stomp/stompjs`)
+`.env.local` 파일을 만들고 아래 값을 설정합니다.
 
-## 실행 방법
+```env
+VITE_BACKEND_BASE_URL=https://geitonogamous-aprioristically-king.ngrok-free.dev
+VITE_BACKEND_WS_URL=wss://geitonogamous-aprioristically-king.ngrok-free.dev/ws
+```
 
-### 1. 패키지 설치
+설명:
+
+- `VITE_BACKEND_BASE_URL`: backend REST API 주소
+- `VITE_BACKEND_WS_URL`: backend STOMP WebSocket 주소
+
+예시는 [`.env.example`](/C:/Capstone/savecar/frontend/dashboard/.env.example:1)에 있습니다.
+
+## 실행
+
+### 1. 의존성 설치
 
 ```bash
 npm install
 ```
 
-### 2. 환경 변수 설정
-
-로컬 `.env` 파일을 만들고 아래 값을 채워 주세요.
-
-```env
-VITE_BACKEND_BASE_URL=http://your-backend-host:8080
-VITE_BACKEND_WS_URL=ws://your-backend-host:8080/ws
-```
-
-- `VITE_BACKEND_BASE_URL`
-  - REST API 서버 주소입니다.
-- `VITE_BACKEND_WS_URL`
-  - STOMP WebSocket endpoint 주소입니다.
-- 두 값이 없거나 URL 형식이 잘못되면 앱 초기 진입 시 연결 오류 UI가 표시됩니다.
-
-예시 파일은 [`.env.example`](/Users/heejiryu/Desktop/save-car-front/.env.example:1) 에 있습니다.
-
-### 3. 개발 서버 실행
+### 2. 로컬 개발 서버 실행
 
 ```bash
 npm run dev
 ```
+
+접속 주소:
+
+- `http://localhost:5173`
+
+`http://사설IP:5173`로 접속하면 브라우저 마이크 권한이 막힐 수 있으므로 권장하지 않습니다.
+
+### 3. LAN 테스트가 꼭 필요한 경우
+
+```bash
+npm run dev:lan
+```
+
+이 모드는 외부 기기 접속 테스트용입니다.  
+마이크 기능 확인 목적이면 `npm run dev`를 우선 사용합니다.
 
 ### 4. 빌드
 
@@ -75,110 +67,36 @@ npm run dev
 npm run build
 ```
 
-### 5. 프리뷰 실행
+### 5. 프리뷰
 
 ```bash
 npm run preview
 ```
 
-## 폴더 구조
+## 연결 계약
 
-```text
-save-car-front/
-├── src/
-│   ├── api/                  # REST / WebSocket 연동 로직
-│   ├── components/
-│   │   ├── cluster/          # 주행 계기판 UI
-│   │   ├── common/           # 공통 버튼, 오버레이, 오류 패널
-│   │   ├── dashboard/        # 메인/알림/점검/결과 화면
-│   │   ├── diagnosis/        # 진단 근거, 원인 후보, 결과 카드
-│   │   └── layout/           # 전체 레이아웃 프레임
-│   ├── hooks/
-│   ├── store/
-│   ├── types/
-│   ├── App.tsx
-│   └── main.tsx
-├── .env.example
-├── package.json
-└── README.md
-```
+### REST
 
-## 백엔드 연동 계약
+- `GET /api/diagnoses`
+- `GET /api/diagnoses/{diagnosisId}`
+- `POST /api/diagnoses/{diagnosisId}/review`
+- `GET /api/diagnoses/pending-count`
+- `POST /api/diagnoses/manual`
+- `POST /api/diagnoses/{diagnosisId}/detail/start`
+- `GET /api/diagnoses/{diagnosisId}/detail`
+- `POST /api/diagnoses/{diagnosisId}/detail/answer`
 
 ### WebSocket
 
-- endpoint
-  - `VITE_BACKEND_WS_URL`
-- subscribe topic
+- endpoint: `VITE_BACKEND_WS_URL`
+- topic:
   - `/topic/telemetry/light`
   - `/topic/diagnosis`
 
-### 수동 진단 시작 API
-
-- method
-  - `POST`
-- endpoint
-  - `/api/diagnoses/manual`
-- expected response
-
-```json
-{
-  "jobId": "manual-job-001",
-  "status": "STARTED"
-}
-```
-
-### 진단 내역 관련 API
-
-- `GET /api/diagnoses`
-- `GET /api/diagnoses/:diagnosisId`
-- `POST /api/diagnoses/:diagnosisId/review`
-- `GET /api/diagnoses/pending-count`
-
-### Telemetry payload
-
-```json
-{
-  "speed": 58,
-  "rpm": 2310,
-  "gear": "D"
-}
-```
-
-### Diagnosis payload
-
-```json
-{
-  "diagnosisId": "diag-001",
-  "detectedAt": "2026-05-19T10:00:00+09:00",
-  "reviewed": false,
-  "status": "WATCH",
-  "triggerType": "MANUAL",
-  "jobId": "manual-job-001",
-  "title": "냉각계통 이상",
-  "anomalyProbability": 68,
-  "message": "점진적 이상 징후가 감지되었습니다.",
-  "evidence": [],
-  "causes": [],
-  "checklist": [],
-  "solution": {
-    "primaryCause": "냉각팬 모터 이상",
-    "probability": 72,
-    "drivingAdvice": "단거리 주행은 가능하지만 장시간 정체 구간은 피하는 것을 권장합니다.",
-    "maintenanceAdvice": "냉각팬 작동 여부와 냉각수 누수 여부를 우선 점검하세요.",
-    "recommendedInspection": "2주 내 냉각계통 점검 권장",
-    "estimatedCost": "150,000원 ~ 300,000원",
-    "evidenceTags": ["냉각수 온도", "RPM 불규칙", "팬 소음"]
-  }
-}
-```
-
 ## 확인 체크리스트
 
-- env 누락 시 하드코딩 주소로 연결되지 않아야 합니다.
-- 앱 초기 진입 시 연결 준비 오버레이가 표시되어야 합니다.
-- 초기 REST/WS 연결 실패 시 재시도 가능한 오류 UI가 보여야 합니다.
-- 수동 진단 요청 직후 로딩 피드백이 즉시 보여야 합니다.
-- 수동 `NORMAL` 결과는 메인 화면 유지 + 안내 메시지로 처리되어야 합니다.
-- 수동 `WATCH` 결과는 기존 경고 흐름으로 진입해야 합니다.
-- 진단 내역 목록/상세 조회 중 무반응 구간이 없어야 합니다.
+- `localhost:5173`에서 마이크 버튼이 활성화되는지
+- 수동진단 음성 입력 시작/종료가 동작하는지
+- REST 요청이 ngrok backend로 성공하는지
+- WebSocket이 `wss://.../ws`로 연결되는지
+- ngrok 주소 변경 시 `.env.local`만 바꿔 재연결되는지

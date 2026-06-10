@@ -7,6 +7,7 @@ type ManualDiagnosisModalProps = {
   isListening: boolean;
   speechSupported: boolean;
   submitting: boolean;
+  errorMessage?: string | null;
   onClose: () => void;
   onTextChange: (text: string) => void;
   onToggleListening: () => void;
@@ -19,6 +20,7 @@ export const ManualDiagnosisModal = ({
   isListening,
   speechSupported,
   submitting,
+  errorMessage,
   onClose,
   onTextChange,
   onToggleListening,
@@ -29,8 +31,8 @@ export const ManualDiagnosisModal = ({
   }
 
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 px-6 backdrop-blur-md">
-      <div className="w-[min(900px,100%)] rounded-[32px] border border-white/10 bg-[#0b0d11]/95 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+    <div className="absolute inset-0 z-40 overflow-y-auto bg-black/55 px-6 py-8 backdrop-blur-md">
+      <div className="mx-auto w-[min(900px,100%)] rounded-[32px] border border-white/10 bg-[#0b0d11]/95 p-7 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.3em] text-zinc-500">
@@ -78,10 +80,10 @@ export const ManualDiagnosisModal = ({
             value={draftText}
             onChange={(event) => onTextChange(event.target.value)}
             className="mt-4 h-56 w-full resize-none rounded-[20px] border border-white/10 bg-black/20 px-4 py-4 text-sm leading-7 text-zinc-100 outline-none placeholder:text-zinc-500"
-            placeholder="예시: 
-            - 주행 중 타는 냄사가 나요. 
-            - 가속할 때 엔진에서 진동이 느껴져요. 
-            - 달걀 썩는 냄새가 나요."
+            placeholder={`예시:
+- 주행 중 타는 냄새가 납니다.
+- 가속할 때 엔진에서 진동이 심합니다.
+- 열이 오르는 냄새가 납니다.`}
             disabled={submitting}
           />
 
@@ -93,6 +95,12 @@ export const ManualDiagnosisModal = ({
             </p>
             <p>{draftText.trim().length}자</p>
           </div>
+
+          {errorMessage ? (
+            <p className="mt-4 rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-3 text-sm leading-6 text-red-100">
+              {errorMessage}
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3">

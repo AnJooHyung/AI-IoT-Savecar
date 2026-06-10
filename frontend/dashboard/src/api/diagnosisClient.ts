@@ -5,6 +5,7 @@ import type {
   DetailedDiagnosisStartPayload,
   DiagnosisRecordDetail,
   DiagnosisRecordSummary,
+  ManualDiagnosisErrorResponse,
   ManualDiagnosisResponse,
   PendingDiagnosisCount,
 } from "../types/diagnosis";
@@ -16,6 +17,18 @@ const apiBaseUrl = (
 ).replace(/\/$/, "");
 
 const buildApiUrl = (path: string) => `${apiBaseUrl}${path}`;
+
+export class ManualDiagnosisApiError extends Error {
+  code?: string;
+  retryable?: boolean;
+
+  constructor(message: string, code?: string, retryable?: boolean) {
+    super(message);
+    this.name = "ManualDiagnosisApiError";
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
 
 const toJson = async <T>(
   response: Response,
@@ -84,18 +97,36 @@ export const fetchPendingDiagnosisCount = async (): Promise<PendingDiagnosisCoun
 export const startManualDiagnosis = async (payload: {
   vehicleId: string;
   userSymptom: string;
-}): Promise<ManualDiagnosisResponse> =>
-  fetchWithJson<ManualDiagnosisResponse>(
-    "/api/diagnoses/manual",
-    "Start manual diagnosis",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
+}): Promise<ManualDiagnosisResponse> => {
+  const response = await fetch(buildApiUrl("/api/diagnoses/manual"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(payload),
+  });
+
+  if (response.ok) {
+    return (await response.json()) as ManualDiagnosisResponse;
+  }
+
+  try {
+    const errorBody =
+      (await response.json()) as Partial<ManualDiagnosisErrorResponse>;
+    throw new ManualDiagnosisApiError(
+      errorBody.message?.trim() || `Start manual diagnosis failed. (${response.status})`,
+      errorBody.code,
+      errorBody.retryable,
+    );
+  } catch (error) {
+    if (error instanceof ManualDiagnosisApiError) {
+      throw error;
+    }
+    throw new ManualDiagnosisApiError(
+      `Start manual diagnosis failed. (${response.status})`,
+    );
+  }
+};
 
 export const startDetailedDiagnosisSession = async (
   diagnosisId: string,
