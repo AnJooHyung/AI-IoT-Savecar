@@ -60,7 +60,7 @@ export const initializeWebsocketClient = ({
   const endpoint = toBrokerUrl(
     import.meta.env.VITE_BACKEND_WS_URL ||
       import.meta.env.VITE_WS_URL ||
-      `ws://${window.location.hostname || "127.0.0.1"}:8080/ws`,
+      "wss://geitonogamous-aprioristically-king.ngrok-free.dev/ws",
   );
 
   const subscriptions: StompSubscription[] = [];
