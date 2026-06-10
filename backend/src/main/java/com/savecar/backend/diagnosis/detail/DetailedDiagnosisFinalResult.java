@@ -4,6 +4,7 @@ import java.util.List;
 
 public record DetailedDiagnosisFinalResult(
         String finalScenario,
+        String finalScenarioLabel,
         String finalSummary,
         String driverExplanation,
         List<String> recommendedActions,

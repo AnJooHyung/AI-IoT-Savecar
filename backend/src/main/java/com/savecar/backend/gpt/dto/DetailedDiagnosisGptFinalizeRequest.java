@@ -7,8 +7,12 @@ import java.util.List;
 public record DetailedDiagnosisGptFinalizeRequest(
         String diagnosisId,
         String vehicleId,
+        String primaryScenarioCode,
+        String primaryScenarioLabel,
         List<CauseCandidate> rankedCauses,
         List<DetailedDiagnosisCandidateView> sensorCandidates,
-        List<DetailedDiagnosisGptAnswerSummary> answers
+        List<DetailedDiagnosisGptAnswerSummary> answers,
+        List<String> scenarioSpecificSignals,
+        boolean doNotMixScenarioGuidance
 ) {
 }

@@ -102,6 +102,10 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
         Map<String, Double> sensorScores = new LinkedHashMap<>(context.initialEcuScores());
         Map<String, Integer> causeScores = initializeCauseScores(context);
         List<CauseCandidate> rankedCauses = rerankCauses(context.rankedCauses(), causeScores);
+        CauseCandidate primaryCause = rankedCauses.isEmpty() ? null : rankedCauses.getFirst();
+        CauseCandidate secondaryCause = rankedCauses.size() > 1 ? rankedCauses.get(1) : null;
+        DetailedDiagnosisScenarioProfile primaryScenario = DetailedDiagnosisScenarioProfile.fromCause(primaryCause);
+        DetailedDiagnosisScenarioProfile secondaryScenario = DetailedDiagnosisScenarioProfile.fromCause(secondaryCause);
         List<DetailedDiagnosisCandidateView> sensorCandidates = toSensorCandidates(sensorScores);
         List<DetailedDiagnosisCandidateView> causeCandidates = toCauseCandidates(rankedCauses);
 
@@ -110,12 +114,22 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                         diagnosisId,
                         context.vehicleId(),
                         diagnosisMessage.message(),
+                        primaryScenario.normalizedCode(),
+                        primaryScenario.label(),
+                        secondaryCause == null ? null : secondaryScenario.normalizedCode(),
+                        secondaryCause == null ? null : secondaryScenario.label(),
                         rankedCauses,
-                        topSensorCandidates(sensorCandidates)
+                        topSensorCandidatesForScenario(sensorCandidates, primaryScenario),
+                        primaryScenario.scenarioSpecificSignals(),
+                        true
                 )
         );
 
-        List<DetailedDiagnosisQuestion> questions = validateQuestions(gptResponse.questions(), causeScores.keySet());
+        List<DetailedDiagnosisQuestion> questions = validateQuestions(
+                gptResponse.questions(),
+                causeScores.keySet(),
+                primaryScenario
+        );
         DetailedDiagnosisSession session = detailedDiagnosisSessionService.save(new DetailedDiagnosisSession(
                 UUID.randomUUID().toString(),
                 diagnosisId,
@@ -127,6 +141,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 List.of(),
                 sensorScores,
                 causeScores,
+                primaryScenario.normalizedCode(),
+                primaryScenario.label(),
                 rankedCauses,
                 null
         ));
@@ -135,6 +151,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 session.sessionId(),
                 diagnosisId,
                 false,
+                session.primaryScenarioCode(),
+                session.primaryScenarioLabel(),
                 sensorCandidates,
                 causeCandidates,
                 session.questions().stream().map(this::toQuestionView).toList(),
@@ -176,21 +194,29 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
 
         boolean completed = session.currentQuestionIndex() + 1 >= session.questions().size();
         if (completed) {
+            DetailedDiagnosisScenarioProfile primaryScenario = DetailedDiagnosisScenarioProfile.fromRaw(
+                    session.primaryScenarioCode(),
+                    session.primaryScenarioLabel()
+            );
             DetailedDiagnosisGptFinalizeResponse finalizeResponse = detailedDiagnosisGptService.finalizeSession(
                     new DetailedDiagnosisGptFinalizeRequest(
                             diagnosisId,
                             session.vehicleId(),
+                            session.primaryScenarioCode(),
+                            session.primaryScenarioLabel(),
                             updatedRankedCauses,
-                            topSensorCandidates(updatedSensorCandidates),
+                            topSensorCandidatesForScenario(updatedSensorCandidates, primaryScenario),
                             answers.stream()
                                     .map(answer -> new DetailedDiagnosisGptAnswerSummary(answer.questionId(), answer.answer().name()))
-                                    .toList()
+                                    .toList(),
+                            primaryScenario.scenarioSpecificSignals(),
+                            true
                     )
             );
 
-            String finalScenario = updatedRankedCauses.isEmpty() ? "unknown" : updatedRankedCauses.getFirst().code();
             DetailedDiagnosisFinalResult finalResult = new DetailedDiagnosisFinalResult(
-                    finalScenario,
+                    session.primaryScenarioCode(),
+                    session.primaryScenarioLabel(),
                     finalizeResponse.finalSummary(),
                     finalizeResponse.driverExplanation(),
                     finalizeResponse.recommendedActions(),
@@ -208,6 +234,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                     List.copyOf(answers),
                     updatedSensorScores,
                     updatedCauseScores,
+                    session.primaryScenarioCode(),
+                    session.primaryScenarioLabel(),
                     updatedRankedCauses,
                     finalResult
             ));
@@ -218,6 +246,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                     completedSession.sessionId(),
                     completedSession.diagnosisId(),
                     true,
+                    completedSession.primaryScenarioCode(),
+                    completedSession.primaryScenarioLabel(),
                     updatedSensorCandidates,
                     updatedCauseCandidates,
                     completedSession.questions().stream().map(this::toQuestionView).toList(),
@@ -239,6 +269,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 List.copyOf(answers),
                 updatedSensorScores,
                 updatedCauseScores,
+                session.primaryScenarioCode(),
+                session.primaryScenarioLabel(),
                 updatedRankedCauses,
                 null
         ));
@@ -248,6 +280,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 progressedSession.sessionId(),
                 progressedSession.diagnosisId(),
                 false,
+                progressedSession.primaryScenarioCode(),
+                progressedSession.primaryScenarioLabel(),
                 updatedSensorCandidates,
                 updatedCauseCandidates,
                 progressedSession.questions().stream().map(this::toQuestionView).toList(),
@@ -272,6 +306,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 session.diagnosisId(),
                 session.status() == DetailedDiagnosisSessionStatus.COMPLETED,
                 reviewed,
+                session.primaryScenarioCode(),
+                session.primaryScenarioLabel(),
                 toSensorCandidates(session.sensorScores()),
                 toCauseCandidates(session.rankedCauses()),
                 session.questions().stream().map(this::toQuestionView).toList(),
@@ -324,10 +360,10 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 .map(question -> new DiagnosisChecklistItemView(question.id(), question.text()))
                 .toList();
 
+        DiagnosisCauseView primaryCause = findPrimaryScenarioCause(causes, session.primaryScenarioCode());
         DiagnosisSolutionView solution = session.finalResult() == null
                 ? diagnosisMessage.solution()
-                : toDashboardSolution(causes, session.finalResult());
-        DiagnosisCauseView primaryCause = causes.isEmpty() ? null : causes.getFirst();
+                : toDashboardSolution(causes, session.finalResult(), session.primaryScenarioCode(), session.primaryScenarioLabel());
 
         return new DashboardDiagnosisMessage(
                 diagnosisMessage.diagnosisId(),
@@ -336,7 +372,7 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 diagnosisMessage.status(),
                 diagnosisMessage.triggerType(),
                 diagnosisMessage.jobId(),
-                primaryCause == null ? diagnosisMessage.title() : primaryCause.name(),
+                primaryCause == null ? session.primaryScenarioLabel() : primaryCause.name(),
                 primaryCause == null ? diagnosisMessage.anomalyProbability() : primaryCause.score(),
                 session.finalResult() == null ? diagnosisMessage.message() : session.finalResult().finalSummary(),
                 evidence,
@@ -402,7 +438,8 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
 
     private List<DetailedDiagnosisQuestion> validateQuestions(
             List<DetailedDiagnosisGptQuestion> rawQuestions,
-            Set<String> allowedCauseCodes
+            Set<String> allowedCauseCodes,
+            DetailedDiagnosisScenarioProfile scenarioProfile
     ) {
         if (rawQuestions == null || rawQuestions.size() < 3 || rawQuestions.size() > 5) {
             throw new DetailedDiagnosisConflictException("Detailed diagnosis must contain between 3 and 5 questions.");
@@ -410,6 +447,7 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
 
         List<DetailedDiagnosisQuestion> questions = new ArrayList<>(rawQuestions.size());
         Set<String> seenIds = new java.util.HashSet<>();
+        int scenarioKeywordCount = 0;
         for (DetailedDiagnosisGptQuestion rawQuestion : rawQuestions) {
             if (rawQuestion.id() == null || rawQuestion.id().isBlank() || !seenIds.add(rawQuestion.id())) {
                 throw new DetailedDiagnosisConflictException("Question id must be unique and non-blank.");
@@ -417,6 +455,10 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
             if (rawQuestion.text() == null || rawQuestion.text().isBlank()) {
                 throw new DetailedDiagnosisConflictException("Question text must not be blank.");
             }
+            if (scenarioProfile.containsForbiddenKeyword(rawQuestion.text())) {
+                throw new DetailedDiagnosisConflictException("Question text mixes guidance from another scenario.");
+            }
+            scenarioKeywordCount += scenarioProfile.countRequiredKeywords(rawQuestion.text());
 
             List<DetailedDiagnosisAnswerChoice> choices = rawQuestion.choices().stream()
                     .map(String::trim)
@@ -464,6 +506,9 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                     Map.copyOf(answerEffects)
             ));
         }
+        if (scenarioKeywordCount < 2) {
+            throw new DetailedDiagnosisConflictException("Question set is not specific enough for the current scenario.");
+        }
         return questions;
     }
 
@@ -493,7 +538,16 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
         return candidates;
     }
 
-    private List<DetailedDiagnosisCandidateView> topSensorCandidates(List<DetailedDiagnosisCandidateView> sensorCandidates) {
+    private List<DetailedDiagnosisCandidateView> topSensorCandidatesForScenario(
+            List<DetailedDiagnosisCandidateView> sensorCandidates,
+            DetailedDiagnosisScenarioProfile scenarioProfile
+    ) {
+        List<DetailedDiagnosisCandidateView> prioritized = sensorCandidates.stream()
+                .filter(candidate -> scenarioProfile.scenarioSpecificSignals().contains(candidate.code()))
+                .toList();
+        if (!prioritized.isEmpty()) {
+            return prioritized.stream().limit(GPT_MAX_SENSOR_CANDIDATES).toList();
+        }
         return sensorCandidates.stream().limit(GPT_MAX_SENSOR_CANDIDATES).toList();
     }
 
@@ -525,7 +579,7 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
     private DetailedDiagnosisFinalResultView toFinalResultView(DetailedDiagnosisFinalResult finalResult) {
         return new DetailedDiagnosisFinalResultView(
                 finalResult.finalScenario(),
-                finalResult.finalScenario(),
+                finalResult.finalScenarioLabel(),
                 finalResult.finalSummary(),
                 finalResult.driverExplanation(),
                 finalResult.recommendedActions(),
@@ -560,13 +614,15 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
 
     private DiagnosisSolutionView toDashboardSolution(
             List<DiagnosisCauseView> causes,
-            DetailedDiagnosisFinalResult finalResult
+            DetailedDiagnosisFinalResult finalResult,
+            String primaryScenarioCode,
+            String primaryScenarioLabel
     ) {
-        DiagnosisCauseView primaryCause = causes.isEmpty() ? null : causes.getFirst();
-        String primaryLabel = primaryCause == null ? finalResult.finalScenario() : primaryCause.name();
+        DiagnosisCauseView primaryCause = findPrimaryScenarioCause(causes, primaryScenarioCode);
+        String primaryLabel = primaryCause == null ? primaryScenarioLabel : primaryCause.name();
         int score = primaryCause == null ? 0 : primaryCause.score();
         String maintenanceAdvice = finalResult.recommendedActions() == null || finalResult.recommendedActions().isEmpty()
-                ? "상세진단 결과를 바탕으로 우선 점검 대상을 정리했습니다."
+                ? "상세진단 결과를 기준으로 우선 점검 대상을 정리했습니다."
                 : String.join(" / ", finalResult.recommendedActions());
         String recommendedInspection = primaryCause == null || primaryCause.checkItems() == null || primaryCause.checkItems().isEmpty()
                 ? "점검 항목을 다시 확인해 주세요."
@@ -581,6 +637,14 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
                 finalResult.estimatedCost(),
                 causes.stream().limit(3).map(DiagnosisCauseView::name).toList()
         );
+    }
+
+    private DiagnosisCauseView findPrimaryScenarioCause(List<DiagnosisCauseView> causes, String primaryScenarioCode) {
+        String normalizedPrimary = DetailedDiagnosisFeatureCatalog.normalizeScenarioCode(primaryScenarioCode);
+        return causes.stream()
+                .filter(cause -> DetailedDiagnosisFeatureCatalog.normalizeScenarioCode(cause.id()).equals(normalizedPrimary))
+                .findFirst()
+                .orElseGet(() -> causes.isEmpty() ? null : causes.getFirst());
     }
 
     private static final class RankedCauseIndexer {
@@ -603,5 +667,3 @@ public class DefaultDetailedDiagnosisService implements DetailedDiagnosisService
         }
     }
 }
-
-

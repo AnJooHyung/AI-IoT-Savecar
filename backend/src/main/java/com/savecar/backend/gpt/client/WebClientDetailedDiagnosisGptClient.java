@@ -20,13 +20,16 @@ import org.springframework.web.reactive.function.client.WebClient;
 @ConditionalOnProperty(name = "savecar.gpt.mode", havingValue = "remote")
 public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGptClient {
 
-    private static final int MAX_COMPLETION_TOKENS = 700;
+    private static final int MAX_COMPLETION_TOKENS = 1000;
 
     private static final String START_SYSTEM_PROMPT = """
             You are an automotive detailed diagnosis assistant.
             Return JSON only.
-            Generate exactly 3 questions.
-            Each question must use only YES, NO, UNKNOWN.
+            Generate exactly 3 questions in Korean.
+            The questions must focus only on the primary scenario in the payload.
+            Do not mix maintenance logic from the opposite scenario when doNotMixScenarioGuidance is true.
+            Use only YES, NO, UNKNOWN.
+            Keep each question concrete and driver-observable.
             Each answer effect must contain causeScoreDelta and sensorScoreDelta.
             causeScoreDelta values must stay within -20..20.
             sensorScoreDelta values must stay within -20.0..20.0.
@@ -59,8 +62,15 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
     private static final String FINALIZE_SYSTEM_PROMPT = """
             You are an automotive detailed diagnosis assistant.
             Return JSON only.
-            Write concise Korean user guidance based on the final ranked causes and answer history.
-            Keep every list short and readable.
+            Write clear Korean guidance for the driver based only on the primary scenario in the payload.
+            Do not mix repair guidance from the opposite scenario when doNotMixScenarioGuidance is true.
+            recommendedActions must contain 4 to 6 short, actionable items.
+            Include:
+            - immediate check
+            - when to stop driving
+            - self-check order
+            - what to ask the repair shop to inspect
+            - which logs or symptoms to report
             The response must match this JSON object:
             {
               "finalSummary": "string",

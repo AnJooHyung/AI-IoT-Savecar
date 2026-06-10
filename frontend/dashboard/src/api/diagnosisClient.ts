@@ -18,6 +18,16 @@ const apiBaseUrl = (
 
 const buildApiUrl = (path: string) => `${apiBaseUrl}${path}`;
 
+const withDefaultHeaders = (init?: RequestInit): RequestInit => {
+  const headers = new Headers(init?.headers);
+  headers.set("ngrok-skip-browser-warning", "true");
+
+  return {
+    ...init,
+    headers,
+  };
+};
+
 export class ManualDiagnosisApiError extends Error {
   code?: string;
   retryable?: boolean;
@@ -59,7 +69,8 @@ const fetchWithJson = async <T>(
   path: string,
   actionLabel: string,
   init?: RequestInit,
-): Promise<T> => toJson<T>(await fetch(buildApiUrl(path), init), actionLabel);
+): Promise<T> =>
+  toJson<T>(await fetch(buildApiUrl(path), withDefaultHeaders(init)), actionLabel);
 
 const wait = (ms: number) =>
   new Promise((resolve) => {
@@ -98,13 +109,16 @@ export const startManualDiagnosis = async (payload: {
   vehicleId: string;
   userSymptom: string;
 }): Promise<ManualDiagnosisResponse> => {
-  const response = await fetch(buildApiUrl("/api/diagnoses/manual"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
+  const response = await fetch(
+    buildApiUrl("/api/diagnoses/manual"),
+    withDefaultHeaders({
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    }),
+  );
 
   if (response.ok) {
     return (await response.json()) as ManualDiagnosisResponse;
@@ -153,9 +167,9 @@ export const ensureDetailedDiagnosisSession = async (
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const response = await fetch(
       buildApiUrl(`/api/diagnoses/${diagnosisId}/detail/start`),
-      {
+      withDefaultHeaders({
         method: "POST",
-      },
+      }),
     );
 
     if (response.ok) {

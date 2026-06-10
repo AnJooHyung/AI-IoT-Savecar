@@ -6,6 +6,8 @@ public record DetailedDiagnosisStartResponse(
         String sessionId,
         String diagnosisId,
         boolean reviewed,
+        String primaryScenarioCode,
+        String primaryScenarioLabel,
         List<DetailedDiagnosisCandidateView> ecuCandidates,
         List<DetailedDiagnosisCandidateView> scenarioCandidates,
         List<DetailedDiagnosisQuestionView> questions,

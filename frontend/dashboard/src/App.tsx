@@ -126,6 +126,24 @@ const toCauseCandidates = (scenarioCandidates: DetailedDiagnosisCandidate[]) =>
     checkItems: candidate.checkItems ?? [],
   }));
 
+const findPrimaryScenarioCandidate = (
+  scenarioCandidates: DetailedDiagnosisCandidate[],
+  primaryScenarioCode: string,
+) => {
+  const normalizedPrimary = primaryScenarioCode
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+
+  return (
+  scenarioCandidates.find(
+    (candidate) =>
+      candidate.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") ===
+      normalizedPrimary,
+  ) ?? scenarioCandidates[0]
+  );
+};
+
 const toSolutionFromDetailResult = (
   baseSolution: SolutionGuide,
   finalResult: DetailedDiagnosisFinalResult | null,
@@ -229,12 +247,17 @@ const applyDetailedViewToDiagnosis = (
     | DetailedDiagnosisSessionPayload
     | DetailedDiagnosisAnswerPayload,
 ): DiagnosisRecordDetail => {
-  const primaryScenario = payload.scenarioCandidates[0];
+  const primaryScenario = findPrimaryScenarioCandidate(
+    payload.scenarioCandidates,
+    payload.primaryScenarioCode,
+  );
   const finalResult = 'finalResult' in payload ? payload.finalResult : null;
 
   return {
     ...diagnosis,
-    title: normalizeDiagnosisLabel(primaryScenario?.label ?? diagnosis.title),
+    title: normalizeDiagnosisLabel(
+      payload.primaryScenarioLabel ?? primaryScenario?.label ?? diagnosis.title,
+    ),
     anomalyProbability: Math.round(
       primaryScenario?.severityScore ??
         primaryScenario?.score ??
@@ -386,6 +409,7 @@ function App() {
     startManualDiagnosisSubmit,
     failManualDiagnosis,
     completeManualDiagnosis,
+    clearManualDiagnosis,
     openHistory,
     closeHistory,
     startSelfCheck,
@@ -506,6 +530,7 @@ function App() {
   const prepareDetailedDiagnosisSession = async (diagnosisId: string) => {
     const session = await ensureDetailedDiagnosisSession(diagnosisId);
     setDetailSessionId(session.sessionId);
+    clearManualDiagnosis();
 
     const baseDiagnosis =
       resolveDiagnosisBase(diagnosisId) ??
@@ -666,6 +691,7 @@ function App() {
         }
       }
 
+      clearManualDiagnosis();
       const detail = await fetchDiagnosisDetail(
         nextSelectedSummary.diagnosisId,
       );
@@ -706,6 +732,7 @@ function App() {
         return;
       }
 
+      clearManualDiagnosis();
       const detail = await fetchDiagnosisDetail(item.diagnosisId);
       setSelectedHistoryDiagnosisId(item.diagnosisId);
       setSelectedHistoryDiagnosis(detail);
@@ -732,6 +759,7 @@ function App() {
 
     setLoadingMessage('상세 점검 질문을 생성하는 중입니다.');
     try {
+      clearManualDiagnosis();
       await retryAsync(
         () => prepareDetailedDiagnosisSession(watchDiagnosis.diagnosisId),
         3,
@@ -855,7 +883,6 @@ function App() {
             onSelectDiagnosis={(item) => {
               void openHistoryDiagnosisDetail(item);
             }}
-            onReserve={() => setNotice('정비 예약 기능은 준비 중입니다.')}
           />
         );
       case 'WATCH_ALERT':
@@ -903,10 +930,6 @@ function App() {
               result={manualDiagnosisResult}
               primaryActionLabel="대시보드로"
               onPrimaryAction={resetToMain}
-              secondaryActionLabel="정비 예약"
-              onSecondaryAction={() =>
-                setNotice('정비 예약 기능은 준비 중입니다.')
-              }
             />
           );
         }
@@ -915,10 +938,6 @@ function App() {
             diagnosis={activeDiagnosis}
             primaryActionLabel="대시보드로"
             onPrimaryAction={resetToMain}
-            secondaryActionLabel="정비 예약"
-            onSecondaryAction={() =>
-              setNotice('정비 예약 기능은 준비 중입니다.')
-            }
           />
         ) : null;
       case 'MAIN_DASHBOARD':

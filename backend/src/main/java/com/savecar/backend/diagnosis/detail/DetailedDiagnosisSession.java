@@ -16,6 +16,8 @@ public record DetailedDiagnosisSession(
         List<DetailedDiagnosisAnswerRecord> answers,
         Map<String, Double> sensorScores,
         Map<String, Integer> causeScores,
+        String primaryScenarioCode,
+        String primaryScenarioLabel,
         List<CauseCandidate> rankedCauses,
         DetailedDiagnosisFinalResult finalResult
 ) {

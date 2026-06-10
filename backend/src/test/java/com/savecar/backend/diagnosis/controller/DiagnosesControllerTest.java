@@ -107,6 +107,8 @@ class DiagnosesControllerTest {
                 "session-1",
                 "diag-1",
                 false,
+                "COOLING_DEGRADATION",
+                "냉각 성능 저하",
                 List.of(new DetailedDiagnosisCandidateView("ENGINE_COOLANT_TEMPERATURE", "EngineCoolantTemperature", 48.0, 125.0)),
                 List.of(new DetailedDiagnosisCandidateView("COOLING_DEGRADATION", "Cooling", 84.0, 84.0)),
                 List.of(new DetailedDiagnosisQuestionView("q1", "Has the coolant warning lamp appeared?", List.of("YES", "NO", "UNKNOWN"))),
