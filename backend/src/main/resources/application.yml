@@ -46,8 +46,12 @@ savecar:
     mode: ${SAVECAR_GPT_MODE:remote}
     base-url: ${GPT_API_BASE_URL:https://api.openai.com/v1}
     api-key: ${GPT_API_KEY:${OPENAI_API_KEY:}}
-    model: ${GPT_API_MODEL:gpt-5-mini}
+    model: ${GPT_API_MODEL:gpt-5.4-mini}
     timeout-seconds: ${SAVECAR_GPT_TIMEOUT_SECONDS:60}
-    manual-model: ${GPT_MANUAL_API_MODEL:gpt-4.1-mini}
+    manual-model: ${GPT_MANUAL_API_MODEL:gpt-5.5}
     manual-timeout-seconds: ${SAVECAR_MANUAL_GPT_TIMEOUT_SECONDS:120}
+    detail-start-model: ${GPT_DETAIL_START_API_MODEL:gpt-5.4-mini}
+    detail-final-model: ${GPT_DETAIL_FINAL_API_MODEL:gpt-5.5}
+    detail-start-timeout-seconds: ${SAVECAR_DETAIL_START_GPT_TIMEOUT_SECONDS:60}
+    detail-final-timeout-seconds: ${SAVECAR_DETAIL_FINAL_GPT_TIMEOUT_SECONDS:90}
     schema-version: ${GPT_RESPONSE_SCHEMA_VERSION:v1}

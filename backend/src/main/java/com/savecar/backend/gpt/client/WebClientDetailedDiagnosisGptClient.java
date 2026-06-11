@@ -20,7 +20,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 @ConditionalOnProperty(name = "savecar.gpt.mode", havingValue = "remote")
 public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGptClient {
 
-    private static final int MAX_COMPLETION_TOKENS = 1000;
+    private static final int START_MAX_COMPLETION_TOKENS = 1000;
+    private static final int FINALIZE_MAX_COMPLETION_TOKENS = 1200;
 
     private static final String START_SYSTEM_PROMPT = """
             You are an automotive detailed diagnosis assistant.
@@ -83,21 +84,27 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
     private final WebClient gptWebClient;
     private final ObjectMapper objectMapper;
     private final String apiKey;
-    private final String model;
-    private final Duration timeout;
+    private final String startModel;
+    private final String finalizeModel;
+    private final Duration startTimeout;
+    private final Duration finalizeTimeout;
 
     public WebClientDetailedDiagnosisGptClient(
             @Qualifier("gptWebClient") WebClient gptWebClient,
             ObjectMapper objectMapper,
             @Value("${savecar.gpt.api-key:${OPENAI_API_KEY:}}") String apiKey,
-            @Value("${savecar.gpt.model:gpt-5-mini}") String model,
-            @Value("${savecar.gpt.timeout-seconds:20}") long timeoutSeconds
+            @Value("${savecar.gpt.detail-start-model:${savecar.gpt.model:gpt-5.4-mini}}") String startModel,
+            @Value("${savecar.gpt.detail-final-model:gpt-5.5}") String finalizeModel,
+            @Value("${savecar.gpt.detail-start-timeout-seconds:${savecar.gpt.timeout-seconds:60}}") long startTimeoutSeconds,
+            @Value("${savecar.gpt.detail-final-timeout-seconds:90}") long finalizeTimeoutSeconds
     ) {
         this.gptWebClient = gptWebClient;
         this.objectMapper = objectMapper;
         this.apiKey = apiKey;
-        this.model = model;
-        this.timeout = Duration.ofSeconds(timeoutSeconds);
+        this.startModel = startModel;
+        this.finalizeModel = finalizeModel;
+        this.startTimeout = Duration.ofSeconds(startTimeoutSeconds);
+        this.finalizeTimeout = Duration.ofSeconds(finalizeTimeoutSeconds);
     }
 
     @Override
@@ -105,6 +112,9 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
         return invokeChatCompletion(
                 START_SYSTEM_PROMPT,
                 "Generate exactly 3 detailed diagnosis questions from this payload.\n" + toJson(request),
+                startModel,
+                START_MAX_COMPLETION_TOKENS,
+                startTimeout,
                 DetailedDiagnosisGptStartResponse.class
         );
     }
@@ -114,11 +124,21 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
         return invokeChatCompletion(
                 FINALIZE_SYSTEM_PROMPT,
                 "Generate the final detailed diagnosis result from this payload.\n" + toJson(request),
+                finalizeModel,
+                FINALIZE_MAX_COMPLETION_TOKENS,
+                finalizeTimeout,
                 DetailedDiagnosisGptFinalizeResponse.class
         );
     }
 
-    private <T> T invokeChatCompletion(String systemPrompt, String userPrompt, Class<T> responseType) {
+    private <T> T invokeChatCompletion(
+            String systemPrompt,
+            String userPrompt,
+            String model,
+            int maxCompletionTokens,
+            Duration timeout,
+            Class<T> responseType
+    ) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("savecar.gpt.api-key or OPENAI_API_KEY is required when savecar.gpt.mode=remote.");
         }
@@ -131,7 +151,7 @@ public class WebClientDetailedDiagnosisGptClient implements DetailedDiagnosisGpt
                         model,
                         List.of(new OpenAiMessage("system", systemPrompt), new OpenAiMessage("user", userPrompt)),
                         Map.of("type", "json_object"),
-                        MAX_COMPLETION_TOKENS
+                        maxCompletionTokens
                 ))
                 .retrieve()
                 .bodyToMono(OpenAiChatCompletionResponse.class)
