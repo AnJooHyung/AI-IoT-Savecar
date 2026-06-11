@@ -117,8 +117,8 @@ public class WebClientStructuredDiagnosisGptClient implements StructuredDiagnosi
             @Qualifier("gptWebClient") WebClient gptWebClient,
             ObjectMapper objectMapper,
             @Value("${savecar.gpt.api-key:${OPENAI_API_KEY:}}") String apiKey,
-            @Value("${savecar.gpt.model:gpt-5-mini}") String model,
-            @Value("${savecar.gpt.manual-model:gpt-4.1-mini}") String manualModel,
+            @Value("${savecar.gpt.model:gpt-5.4-mini}") String model,
+            @Value("${savecar.gpt.manual-model:gpt-5.5}") String manualModel,
             @Value("${savecar.gpt.timeout-seconds:60}") long timeoutSeconds,
             @Value("${savecar.gpt.manual-timeout-seconds:120}") long manualTimeoutSeconds
     ) {
