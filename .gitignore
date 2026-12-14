@@ -58,3 +58,7 @@ frontend/scenario-control/node_modules/
 # Misc
 tmp/
 temp/
+
+# local tool / presentation outputs
+.codex/
+outputs/
